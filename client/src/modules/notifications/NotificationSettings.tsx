@@ -28,6 +28,9 @@ export const NotificationSettings: React.FC = () => {
   const [password, setPassword] = useState('');
   const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
+  const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    'Notification' in window ? Notification.permission : 'unsupported'
+  );
   const [loading, setLoading] = useState(false);
   const [savingPreference, setSavingPreference] = useState(false);
   const [error, setError] = useState('');
@@ -42,25 +45,43 @@ export const NotificationSettings: React.FC = () => {
     }
     let active = true;
     setLoading(true);
-    Promise.all([
-      notificationsApi.getPreferences(),
-      navigator.serviceWorker?.getRegistration().then((registration) => registration?.pushManager.getSubscription() ?? null)
-        ?? Promise.resolve(null),
-    ]).then(([response, currentSubscription]) => {
-      if (!active) return;
-      if (!response.success || !response.data) {
-        setError(response.error || 'Could not load notification preferences.');
-        return;
+    const loadSettings = async () => {
+      try {
+        const [response, currentSubscription] = await Promise.all([
+          notificationsApi.getPreferences(),
+          navigator.serviceWorker?.getRegistration().then((registration) => registration?.pushManager.getSubscription() ?? null)
+            ?? Promise.resolve(null),
+        ]);
+        if (!active) return;
+        if (!response.success || !response.data) {
+          setError(response.error || 'Could not load notification preferences.');
+          return;
+        }
+        setPreferences(response.data);
+        setSubscription(currentSubscription);
+        if (currentSubscription) {
+          const result = await notificationsApi.subscribe(currentSubscription.toJSON());
+          if (active && !result.success) {
+            setError(result.error || 'Could not link this browser subscription to your account.');
+          }
+        }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'Could not load notification settings.');
+      } finally {
+        if (active) setLoading(false);
       }
-      setPreferences(response.data);
-      setSubscription(currentSubscription);
-    }).catch((cause: Error) => {
-      if (active) setError(cause.message || 'Could not load notification settings.');
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+    };
+    void loadSettings();
     return () => { active = false; };
   }, [accessToken]);
+
+  useEffect(() => {
+    const updatePermission = () => {
+      setBrowserPermission('Notification' in window ? Notification.permission : 'unsupported');
+    };
+    window.addEventListener('focus', updatePermission);
+    return () => window.removeEventListener('focus', updatePermission);
+  }, []);
 
   const saveLogin = async (event: FormEvent) => {
     event.preventDefault();
@@ -97,6 +118,7 @@ export const NotificationSettings: React.FC = () => {
     setLoading(true);
     try {
       const permission = await Notification.requestPermission();
+      setBrowserPermission(permission);
       if (permission !== 'granted') {
         setMessage(permission === 'denied'
           ? 'Notifications are blocked. Change this site’s permission in your browser settings to enable them.'
@@ -110,13 +132,17 @@ export const NotificationSettings: React.FC = () => {
       const registration = await navigator.serviceWorker.register('/service-worker.js');
       const readyRegistration = await navigator.serviceWorker.ready;
       const activeRegistration = readyRegistration.active ? readyRegistration : registration;
-      const currentSubscription = await activeRegistration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeVapidKey(keyResponse.data.publicKey) as BufferSource,
-      });
+      let currentSubscription = await activeRegistration.pushManager.getSubscription();
+      const createdSubscription = currentSubscription === null;
+      if (!currentSubscription) {
+        currentSubscription = await activeRegistration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeVapidKey(keyResponse.data.publicKey) as BufferSource,
+        });
+      }
       const result = await notificationsApi.subscribe(currentSubscription.toJSON());
       if (!result.success) {
-        await currentSubscription.unsubscribe();
+        if (createdSubscription) await currentSubscription.unsubscribe();
         throw new Error(result.error || 'Could not save this browser subscription.');
       }
       setSubscription(currentSubscription);
@@ -200,6 +226,15 @@ export const NotificationSettings: React.FC = () => {
                 <p className="text-sm text-slate-600">
                   {subscription ? 'Push notifications are active for this browser.' : 'Push notifications are not enabled for this browser.'}
                 </p>
+                <p className="mt-1 text-xs text-slate-500" role="status" aria-live="polite">
+                  Browser permission: {browserPermission === 'unsupported'
+                    ? 'not supported'
+                    : browserPermission === 'granted'
+                      ? 'allowed'
+                      : browserPermission === 'denied'
+                        ? 'blocked in browser settings'
+                        : 'not requested'}
+                </p>
               </div>
               {subscription ? (
                 <Button variant="outline" leftIcon={<BellOff className="h-4 w-4" />} disabled={loading} onClick={() => void disableNotifications()}>
@@ -216,7 +251,7 @@ export const NotificationSettings: React.FC = () => {
                 <legend className="sr-only">Notification types</legend>
                 <label className="flex items-start gap-3 text-sm text-slate-700">
                   <input type="checkbox" className="mt-1 h-4 w-4 accent-msu-maroon" checked={preferences.statusChanges} onChange={(event) => void savePreference('statusChanges', event.target.checked)} />
-                  <span><strong className="block">Errand status changes</strong>Updates when an order is accepted, purchased, delivering, completed, or cancelled.</span>
+                  <span><strong className="block">Order and errand status changes</strong>Updates when an order is accepted, purchased, delivering, completed, or cancelled.</span>
                 </label>
                 <label className="flex items-start gap-3 text-sm text-slate-700">
                   <input type="checkbox" className="mt-1 h-4 w-4 accent-msu-maroon" checked={preferences.assignments} onChange={(event) => void savePreference('assignments', event.target.checked)} />

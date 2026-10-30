@@ -23,10 +23,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const errandId = event.notification.data && event.notification.data.errandId;
+  const notificationData = event.notification.data || {};
+  const errandId = notificationData.errandId;
   if (!errandId) return;
 
-  const targetUrl = new URL(`/errands/${encodeURIComponent(errandId)}`, self.location.origin).href;
+  const fallbackUrl = `/errands/${encodeURIComponent(errandId)}`;
+  const requestedUrl = typeof notificationData.url === 'string' ? notificationData.url : fallbackUrl;
+  const parsedUrl = new URL(requestedUrl, self.location.origin);
+  const targetUrl = (parsedUrl.origin === self.location.origin ? parsedUrl : new URL(fallbackUrl, self.location.origin)).href;
   event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
     const existingClient = windowClients.find((client) => new URL(client.url).origin === self.location.origin);
     if (existingClient) {

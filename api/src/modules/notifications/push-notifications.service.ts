@@ -81,11 +81,16 @@ export class PushNotificationsService {
   }
 
   async notifyErrandStatusChanged(errand: ErrandOrder): Promise<void> {
-    await this.deliver(errand, () => this.notifyUser(errand.buyerStudentId, 'statusChanges', {
-      title: `Errand #${errand.id} updated`,
-      body: `The errand status is now ${errand.status}.`,
-      data: this.notificationData(errand, 'status'),
-    }));
+    const recipients = new Set([errand.buyerStudentId, errand.runnerStudentId].filter(
+      (studentId): studentId is string => Boolean(studentId),
+    ));
+    await this.deliver(errand, async () => {
+      await Promise.all(Array.from(recipients, (studentId) => this.notifyUser(studentId, 'statusChanges', {
+        title: `Errand #${errand.id} updated`,
+        body: `The errand status is now ${errand.status}.`,
+        data: this.notificationData(errand, 'status'),
+      })));
+    });
   }
 
   async notifyErrandAssigned(errand: ErrandOrder): Promise<void> {
