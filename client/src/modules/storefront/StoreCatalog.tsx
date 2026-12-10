@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
-import { Store, ShoppingCart, MapPin, Percent, Info } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../offline/db';
+import React, { useState, useEffect } from 'react';
+import { Store, ShoppingCart, MapPin, Percent, Info, Minus, Plus, Trash2 } from 'lucide-react';
 import { Card } from '../shared/Card';
-import { Button } from '../shared/Button';
 import { Badge } from '../shared/Badge';
 import { ProductCard } from './ProductCard';
 import { calculateOrderPricing } from './pricingCalculator';
+import { useCart } from './useCart';
+import { getItemCount, MAX_QUANTITY } from './cartReducer';
 import type { VirtualStore, ProductItem } from './types';
+import { Button } from '../shared/Button';
+
 
 export interface StoreCatalogProps {
   store: VirtualStore;
@@ -18,8 +23,61 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
   products,
   onPlaceOrder,
 }) => {
-  const [cart, setCart] = useState<Array<{ product: ProductItem; quantity: number }>>([]);
+  const { cart, addItem, removeItem, setQuantity, clearCart } = useCart(store.id);
   const [selectedDropZone, setSelectedDropZone] = useState('Science Complex Drop Hub');
+
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  const cachedProducts = useLiveQuery(
+    () => db.products.where('storeId').equals(store.id).toArray(),
+    [store.id],
+    []
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOnline || products.length === 0) return;
+
+    const cacheProducts = async () => {
+      await db.products.bulkPut(
+        products.map((product) => ({
+          ...product,
+          isSynced: true,
+          updatedAt: Date.now(),
+        }))
+      );
+    };
+
+    void cacheProducts().catch((error) => {
+      console.error('Failed to cache catalog products:', error);
+    });
+  }, [isOnline, products]);
+
+  const catalogProducts: ProductItem[] = isOnline
+    ? products
+    : cachedProducts.map(({ id, storeId, name, category, basePrice, markupPrice, isAvailable }) => ({
+        id,
+        storeId,
+        name,
+        category,
+        basePrice,
+        markupPrice,
+        isAvailable,
+      }));
 
   const dropZones = [
     'Science Complex Drop Hub',
@@ -29,23 +87,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
     'College of Engineering Quadrangle',
   ];
 
-  const handleAddToCart = (product: ProductItem) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
-  };
-
-  const handleRemoveFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
-  };
+  const itemCount = getItemCount(cart);
 
   const pricingItems = cart.map((item) => ({
     basePrice: item.product.basePrice,
@@ -74,7 +116,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
       totalAmount: pricingBreakdown.grandTotal,
     };
     onPlaceOrder?.(orderData);
-    setCart([]);
+    clearCart();
   };
 
   return (
@@ -113,12 +155,18 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
         </div>
       </Card>
 
+    {!isOnline && (
+    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+            You are offline. Showing cached products saved on this device.
+      </div>
+            )}
+
       {/* Main Grid: Catalog Products vs Cart */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-lg font-bold text-slate-800">
-              Campus Curated Catalog ({products.length})
+              Campus Curated Catalog ({catalogProducts.length})
             </h3>
             <span className="text-xs text-slate-500">
               On-demand purchase by peer student couriers
@@ -126,11 +174,11 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {products.map((product) => (
+            {catalogProducts.map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
-                onAddToCart={handleAddToCart}
+                onAddToCart={addItem}
               />
             ))}
           </div>
@@ -145,33 +193,76 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                 <h4 className="font-bold text-slate-900">Your Errand Cart</h4>
               </div>
               <Badge variant="neutral" size="sm">
-                {cart.reduce((a, b) => a + b.quantity, 0)} items
+                {itemCount} {itemCount === 1 ? 'item' : 'items'}
               </Badge>
             </div>
 
             {cart.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-sm">
+              <div role="status" className="py-8 text-center text-slate-400 text-sm">
                 <ShoppingCart className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                Select items from the catalog to build an errand request
+                Your cart is empty. Add items from the catalog to build an errand request.
               </div>
             ) : (
               <div className="mt-4 space-y-4">
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {cart.map(({ product, quantity }) => (
-                    <div key={product.id} className="flex items-center justify-between text-xs bg-slate-50 p-2 rounded border border-slate-100">
-                      <div>
+                    <div
+                      key={product.id}
+                      className="text-xs bg-slate-50 p-2 rounded border border-slate-100 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
                         <div className="font-semibold text-slate-800">{product.name}</div>
-                        <div className="text-slate-500">Qty: {quantity} × ₱{product.markupPrice.toFixed(2)}</div>
+                        <button
+                          onClick={() => removeItem(product.id)}
+                          aria-label={`Remove ${product.name} from cart`}
+                          className="text-rose-500 hover:text-rose-700"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => handleRemoveFromCart(product.id)}
-                        className="text-rose-500 hover:text-rose-700 text-xs px-1 font-bold"
-                      >
-                        ✕
-                      </button>
+
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setQuantity(product.id, quantity - 1)}
+                            aria-label={`Decrease quantity of ${product.name}`}
+                            className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span
+                            className="w-8 text-center font-semibold"
+                            aria-label={`Quantity of ${product.name}`}
+                          >
+                            {quantity}
+                          </span>
+                          <button
+                            onClick={() => setQuantity(product.id, quantity + 1)}
+                            disabled={quantity >= MAX_QUANTITY}
+                            aria-label={`Increase quantity of ${product.name}`}
+                            className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100 disabled:opacity-40"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <div className="text-right">
+                          <div className="text-slate-500">₱{product.markupPrice.toFixed(2)} each</div>
+                          <div className="font-semibold text-slate-800">
+                            ₱{(product.markupPrice * quantity).toFixed(2)}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
+
+                               <button
+                  onClick={clearCart}
+                  className="text-[11px] text-slate-500 hover:text-rose-600 underline"
+                >
+                  Clear cart
+                </button>
 
                 {/* Drop Zone Selection */}
                 <div>
