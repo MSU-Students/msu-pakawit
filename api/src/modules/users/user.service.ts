@@ -29,6 +29,13 @@ export class UserService {
     return this.userRepo.findOneBy({ id });
   }
 
+  findByIdWithSchedules(id: string): Promise<User | null> {
+    return this.userRepo.findOne({
+      where: { id },
+      relations: ['academicSchedules'],
+    });
+  }
+
   findByMsuIdWithSchedules(msuIdNumber: string): Promise<User | null> {
     return this.userRepo.findOne({
       where: { msuIdNumber },
