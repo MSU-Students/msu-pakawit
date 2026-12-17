@@ -194,6 +194,22 @@ To protect academic performance, MSU Pakawit enforces strict guardrails:
    - Errand task acceptance buttons are locked.
    - Warning banner displays the conflicting course code and room.
 
+### 6.1 Academic Time-Lock Enforcement (US-2.4.2)
+
+`AcademicTimeLockGuard` protects restricted endpoints (such as `PATCH /api/errands/:id/claim`) and runs after JWT authentication and active-user checks. It evaluates the authenticated user's role and registered schedule before allowing access.
+
+- **Eligible user groups**: `STUDENT` and `COURIER` accounts are subject to the academic time-lock. `ADMIN` and `EMPLOYEE` accounts bypass schedule lockouts.
+- **Blocking response**: Locked requests return HTTP `423 Locked` with `code: "ACADEMIC_TIME_LOCK"`, a clear informational `message` (course code/title, class window, room), `reasonCode` (`IN_CLASS`), `activeCourse`, `lockedUntil`, and schedule details so the client can show the warning banner and unlock countdown.
+- **Status endpoint**: `GET /api/guardrails/time-lock/status` (JWT required; optional `timestamp`) returns the current decision (`allowed`, `isLocked`, `message`, `reasonCode`) for the authenticated user.
+- **Overrides**: Administrators and authorized staff (`ADMIN` or `EMPLOYEE`) can grant time-bound overrides:
+  - `POST /api/guardrails/time-lock/overrides` — `{ msuIdNumber, reason, startsAt?, expiresAt }`
+  - `GET /api/guardrails/time-lock/overrides` — optional `userId`, `msuIdNumber`, `isActive` filters
+  - `DELETE /api/guardrails/time-lock/overrides/:id` — revokes an active override
+  - Active overrides allow access with `reasonCode: "ADMIN_OVERRIDE"` until they expire or are revoked.
+- **Audit logging**: Every access decision and override grant/revocation is stored in `time_lock_audit_logs` with actor/target user, role, feature, decision, reason code, schedule details, and timestamp. Query them at `GET /api/guardrails/time-lock/audit` (filters: `userId`, `msuIdNumber`, `action`, `feature`, `from`, `to`, `limit`).
+- **Claim protection**: `PATCH /api/errands/:id/claim` requires a bearer token, verifies that `runnerStudentId` matches the authenticated account, and enforces the academic time-lock before an errand can be claimed.
+- **Database**: `time_lock_overrides` and `time_lock_audit_logs` are created by migration `1793500000000-CreateTimeLockTables`.
+
 ---
 
 ## 7. Campus Drop-Zone 4-Digit OTP Protocol
@@ -235,7 +251,11 @@ cd api && npm test
 ```
 **Test Coverage Includes:**
 - `health.controller.spec.ts`: System status and sprint module registration.
-- `schedule-guard.service.spec.ts`: Courier class schedule conflict checking.
+- `schedule-guard.service.spec.ts`: Courier class schedule conflict checking, role eligibility, and lock messages.
+- `time-lock.service.spec.ts`: Time-lock decisions, role eligibility, overrides, and audit logging.
+- `academic-time-lock.guard.spec.ts`: 423 locked responses, clear messages, and feature metadata.
+- `dispatch.controller.spec.ts`: Authenticated errand claim enforcement and blocked claims.
+- `guardrails.controller.spec.ts`: Time-lock status, override management, and audit access control.
 - `otp.service.spec.ts`: 4-digit OTP generation, expiration, retry throttling, and validation.
 - `sync.service.spec.ts`: Batch outbox reconciliation and journal logging.
 - `storefront.service.spec.ts`: Automatic zero-capital catalog markup computation.
