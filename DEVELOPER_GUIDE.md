@@ -127,7 +127,7 @@ Usernames are case-insensitive and normalized to lowercase. They must be 3-32 ch
 
 On an empty Sprint 0 database, create the first administrator once with `POST /api/users/bootstrap-admin`, supplying the configured `BOOTSTRAP_ADMIN_SECRET` in the `x-bootstrap-secret` header. The endpoint is unavailable after any user exists. Remove the bootstrap secret from the environment after use. Administrators can then provision users through `POST /api/users`; protected routes use bearer access tokens issued by `POST /api/auth/login`.
 
-The client’s **Profile Settings** tab signs in through the API and keeps the access token in memory for authenticated requests. Users can view their role there; only active administrators can select a user and assign a role. Each actual role change is written atomically with its audit record (`actorUserId`, `targetUserId`, `oldRole`, `newRole`, and `changedAt`) to `user_role_audits`. Development TypeORM synchronization creates this table automatically; production startup runs the included migration with synchronization disabled.
+The client shows the **User Management** menu only after the authenticated `/api/users/me` response confirms the current user has the `ADMIN` role. The view and role controls are also gated by that verified role. Administrators can select a user and assign a role. Each actual role change is written atomically with its audit record (`actorUserId`, `targetUserId`, `oldRole`, `newRole`, and `changedAt`) to `user_role_audits`. Development TypeORM synchronization creates this table automatically; production startup runs the included migration with synchronization disabled.
 
 ### 4.4 Running Development Servers
 

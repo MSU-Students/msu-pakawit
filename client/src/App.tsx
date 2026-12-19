@@ -14,8 +14,11 @@ import { Button } from './modules/shared/Button';
 import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import { UserProfile } from './modules/users/UserProfile';
+import type { UserProfileData } from './modules/users/UserProfile';
 import { SignIn } from './modules/auth/SignIn';
+import { ProfileSettings } from './modules/users/ProfileSettings';
 import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
+import { apiClient } from './modules/shared/apiClient';
 import type { VirtualStore, ProductItem } from './modules/storefront/types';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
@@ -109,6 +112,8 @@ export const App: React.FC = () => {
     window.localStorage.getItem('accessToken'),
   );
   const [activeTab, setActiveTab] = useState('storefront');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [roleCheckError, setRoleCheckError] = useState('');
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
@@ -117,6 +122,46 @@ export const App: React.FC = () => {
 
   // Live Query Dexie IndexedDB sync queue
   const pendingSyncQueue = useLiveQuery(() => db.getPendingSyncItems()) || [];
+
+  useEffect(() => {
+    if (!accessToken) {
+      apiClient.setAccessToken(null);
+      setIsAdmin(false);
+      setRoleCheckError('');
+      return undefined;
+    }
+
+    apiClient.setAccessToken(accessToken);
+    setIsAdmin(false);
+    setRoleCheckError('');
+    let cancelled = false;
+
+    void apiClient.get<UserProfileData>('/users/me')
+      .then((response) => {
+        if (cancelled) return;
+        if (!response.success || !response.data) {
+          setRoleCheckError(response.error || 'Unable to verify your account role.');
+          return;
+        }
+        setIsAdmin(response.data.role === 'ADMIN');
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setRoleCheckError(
+          error instanceof Error ? error.message : 'Unable to verify your account role.',
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (activeTab === 'user-management' && !isAdmin) {
+      setActiveTab('storefront');
+    }
+  }, [activeTab, isAdmin]);
 
   useEffect(() => {
     let isMounted = true;
@@ -263,7 +308,21 @@ export const App: React.FC = () => {
 
   const handleSignOut = () => {
     window.localStorage.removeItem('accessToken');
+    apiClient.setAccessToken(null);
     setAccessToken(null);
+    setIsAdmin(false);
+    setActiveTab('storefront');
+  };
+
+  const handleTabChange = (tab: string) => {
+    if (tab === 'user-management' && !isAdmin) return;
+    setActiveTab(tab);
+  };
+
+  const handleCurrentUserRoleChange = (role: string) => {
+    const stillAdmin = role === 'ADMIN';
+    setIsAdmin(stillAdmin);
+    if (!stillAdmin) setActiveTab('storefront');
   };
 
   return (
@@ -271,7 +330,8 @@ export const App: React.FC = () => {
       <Navbar
         isOnline={!isSimulatedOffline}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        isAdmin={isAdmin}
+        onTabChange={handleTabChange}
         pendingSyncCount={pendingSyncQueue.length}
       />
 
@@ -297,6 +357,11 @@ export const App: React.FC = () => {
           </Card>
         ) : (
           <SignIn onSignedIn={setAccessToken} />
+        )}
+        {accessToken && roleCheckError && (
+          <p role="alert" className="mt-3 text-sm text-rose-700">
+            User Management is unavailable because your account role could not be verified.
+          </p>
         )}
       </section>
 
@@ -340,11 +405,20 @@ export const App: React.FC = () => {
           </Button>
           <Button
             size="sm"
-            variant={activeTab === 'settings' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('settings')}
+            variant={activeTab === 'merchant-profile' ? 'primary' : 'ghost'}
+            onClick={() => setActiveTab('merchant-profile')}
           >
-            Profile Settings
+            Merchant Profile
           </Button>
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant={activeTab === 'user-management' ? 'primary' : 'ghost'}
+              onClick={() => handleTabChange('user-management')}
+            >
+              User Management
+            </Button>
+          )}
         </div>
 
         {activeTab === 'storefront' && (
@@ -384,7 +458,14 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'settings' && <MerchantProfileSettings />}
+        {activeTab === 'merchant-profile' && <MerchantProfileSettings />}
+
+        {activeTab === 'user-management' && isAdmin && (
+          <ProfileSettings
+            onSignOut={handleSignOut}
+            onCurrentUserRoleChange={handleCurrentUserRoleChange}
+          />
+        )}
 
         {activeTab === 'offline' && (
           <div className="space-y-6">

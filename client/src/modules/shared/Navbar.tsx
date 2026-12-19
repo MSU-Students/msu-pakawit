@@ -5,6 +5,7 @@ import { Badge } from './Badge';
 export interface NavbarProps {
   isOnline: boolean;
   activeTab: string;
+  isAdmin: boolean;
   onTabChange: (tab: string) => void;
   pendingSyncCount?: number;
 }
@@ -12,6 +13,7 @@ export interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   isOnline,
   activeTab,
+  isAdmin,
   onTabChange,
   pendingSyncCount = 0,
 }) => {
@@ -21,7 +23,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'guardrails', label: 'Time-Lock & OTP', icon: ShieldCheck },
     { id: 'offline', label: 'Offline Sync', icon: Clock },
     { id: 'profile', label: 'Profile', icon: UserRound },
-    { id: 'settings', label: 'Profile Settings', icon: UserRound },
+    { id: 'merchant-profile', label: 'Merchant Profile', icon: UserRound },
+    ...(isAdmin ? [{ id: 'user-management', label: 'User Management', icon: UserRound }] : []),
   ];
 
   return (
