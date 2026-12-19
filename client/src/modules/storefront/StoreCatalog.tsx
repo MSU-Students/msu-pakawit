@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
-import { Store, ShoppingCart, MapPin, Percent, Info } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../offline/db';
+import React, { useState, useEffect } from 'react';
+import { Store, ShoppingCart, MapPin, Percent, Info, Minus, Plus, Trash2 } from 'lucide-react';
 import { Card } from '../shared/Card';
-import { Button } from '../shared/Button';
 import { Badge } from '../shared/Badge';
 import { ProductCard } from './ProductCard';
 import { calculateOrderPricing } from './pricingCalculator';
-import type { VirtualStore, ProductItem, OrderSubmission } from './types';
 
 export interface StoreCatalogProps {
   store: VirtualStore;
@@ -18,13 +18,66 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
   products,
   onPlaceOrder,
 }) => {
-  const [cart, setCart] = useState<Array<{ product: ProductItem; quantity: number }>>([]);
+  const { cart, addItem, removeItem, setQuantity, clearCart } = useCart(store.id);
   const [selectedDropZone, setSelectedDropZone] = useState('Science Complex Drop Hub');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  const cachedProducts = useLiveQuery(
+    () => db.products.where('storeId').equals(store.id).toArray(),
+    [store.id],
+    []
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOnline || products.length === 0) return;
+
+    const cacheProducts = async () => {
+      await db.products.bulkPut(
+        products.map((product) => ({
+          ...product,
+          isSynced: true,
+          updatedAt: Date.now(),
+        }))
+      );
+    };
+
+    void cacheProducts().catch((error) => {
+      console.error('Failed to cache catalog products:', error);
+    });
+  }, [isOnline, products]);
+
+  const catalogProducts: ProductItem[] = isOnline
+    ? products
+    : cachedProducts.map(({ id, storeId, name, category, basePrice, markupPrice, isAvailable }) => ({
+        id,
+        storeId,
+        name,
+        category,
+        basePrice,
+        markupPrice,
+        isAvailable,
+      }));
 
   const dropZones = [
     'Science Complex Drop Hub',
@@ -34,23 +87,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
     'College of Engineering Quadrangle',
   ];
 
-  const handleAddToCart = (product: ProductItem) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
-  };
-
-  const handleRemoveFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
-  };
+  const itemCount = getItemCount(cart);
 
   const pricingItems = cart.map((item) => ({
     basePrice: item.product.basePrice,
@@ -89,19 +126,6 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
       convenienceFee: pricingBreakdown.convenienceFee,
       totalAmount: pricingBreakdown.grandTotal,
     };
-
-    try {
-      await onPlaceOrder?.(orderData);
-      setCart([]);
-      setCustomerName('');
-      setCustomerPhone('');
-      setDeliveryAddress('');
-    } catch (error) {
-      console.error('Failed to place errand order', error);
-      setCheckoutError('Your order could not be placed. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
   };
 
   return (
@@ -140,12 +164,18 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
         </div>
       </Card>
 
+    {!isOnline && (
+    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+            You are offline. Showing cached products saved on this device.
+      </div>
+            )}
+
       {/* Main Grid: Catalog Products vs Cart */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-lg font-bold text-slate-800">
-              Campus Curated Catalog ({products.length})
+              Campus Curated Catalog ({catalogProducts.length})
             </h3>
             <span className="text-xs text-slate-500">
               On-demand purchase by peer student couriers
@@ -153,11 +183,11 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {products.map((product) => (
+            {catalogProducts.map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
-                onAddToCart={handleAddToCart}
+                onAddToCart={addItem}
               />
             ))}
           </div>
@@ -176,30 +206,6 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   {cart.reduce((a, b) => a + b.quantity, 0)} items
                 </Badge>
               </div>
-
-              {cart.length === 0 ? (
-                <div className="py-8 text-center text-slate-400 text-sm">
-                  <ShoppingCart className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  Select items from the catalog to build an errand request
-                </div>
-              ) : (
-                <div className="mt-4 space-y-4">
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {cart.map(({ product, quantity }) => (
-                      <div key={product.id} className="flex items-center justify-between text-xs bg-slate-50 p-2 rounded border border-slate-100">
-                        <div>
-                          <div className="font-semibold text-slate-800">{product.name}</div>
-                          <div className="text-slate-500">Qty: {quantity} × ₱{product.markupPrice.toFixed(2)}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFromCart(product.id)}
-                          className="text-rose-500 hover:text-rose-700 text-xs px-1 font-bold"
-                          aria-label={`Remove ${product.name} from cart`}
-                        >
-                          ✕
-                        </button>
-                      </div>
                     ))}
                   </div>
 
