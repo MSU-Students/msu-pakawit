@@ -9,6 +9,7 @@ import { SyncModule } from './modules/sync/sync.module';
 import { GuardrailsModule } from './modules/guardrails/guardrails.module';
 import { UserModule } from './modules/users/user.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { StorageModule } from './modules/storage/storage.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { AuthModule } from './modules/auth/auth.module';
     GuardrailsModule,
     UserModule,
     AuthModule,
+    StorageModule,
   ],
 })
 export class AppModule {}
