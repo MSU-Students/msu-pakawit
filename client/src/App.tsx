@@ -110,9 +110,11 @@ export const App: React.FC = () => {
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [profileImageLoadError, setProfileImageLoadError] = useState<string | null>(null);
+  const [reconciliationNotice, setReconciliationNotice] = useState<string | null>(null);
 
   // Live Query Dexie IndexedDB sync queue
-  const pendingSyncQueue = useLiveQuery(() => db.getPendingSyncItems()) || [];
+  const syncQueueItems = useLiveQuery(() => db.syncQueue.toArray()) || [];
+  const pendingSyncQueue = syncQueueItems.filter((item) => item.status === 'PENDING' || item.status === 'FAILED');
 
   useEffect(() => {
     let isMounted = true;
@@ -169,8 +171,18 @@ export const App: React.FC = () => {
     return () => syncEngine.cleanup();
   }, []);
 
+  useEffect(() => {
+    const showReconciliationNotice = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      if (detail?.message) setReconciliationNotice(detail.message);
+    };
+    window.addEventListener('order-reconciliation-notification', showReconciliationNotice);
+    return () => window.removeEventListener('order-reconciliation-notification', showReconciliationNotice);
+  }, []);
+
   const handlePlaceOrder = async (orderData: OrderSubmission) => {
-    const newTaskId = `ERR-${Math.floor(1000 + Math.random() * 9000)}`;
+    const clientOrderId = crypto.randomUUID();
+    const newTaskId = `ERR-${clientOrderId}`;
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: mockStore.name,
@@ -188,6 +200,7 @@ export const App: React.FC = () => {
     await db.orders.put({
       id: newTaskId,
       buyerStudentId: '2023-99999',
+      clientOrderId,
       customerName: orderData.customerName,
       customerPhone: orderData.customerPhone,
       deliveryAddress: orderData.deliveryAddress,
@@ -199,7 +212,7 @@ export const App: React.FC = () => {
       dropZone: orderData.dropZone,
       status: 'PENDING',
       otpCode: '7429',
-      isSynced: !isSimulatedOffline,
+      isSynced: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     });
@@ -208,13 +221,17 @@ export const App: React.FC = () => {
     await db.queueSync({
       entityType: 'ERRAND_ORDER',
       entityId: newTaskId,
+      clientOrderId,
       action: 'CREATE',
       payload: {
-        ...newTask,
-        customerPhone: orderData.customerPhone,
-        deliveryAddress: orderData.deliveryAddress,
+        clientOrderId,
+        buyerStudentId: '2023-99999',
+        storeId: orderData.storeId,
+        dropZone: orderData.dropZone,
         items: orderData.items,
         totalProductCost: orderData.totalProductCost,
+        convenienceFee: orderData.convenienceFee,
+        totalAmount: orderData.totalAmount,
       },
     });
 
@@ -262,8 +279,35 @@ export const App: React.FC = () => {
 
   const handleSyncNow = async () => {
     setIsSyncing(true);
-    await syncEngine.triggerSync();
-    setIsSyncing(false);
+    try {
+      await syncEngine.triggerSync();
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleAcceptModifiedOrder = async (itemId: number) => {
+    const item = await db.syncQueue.get(itemId);
+    if (!item?.proposedPayload) return;
+    await db.transaction('rw', db.syncQueue, db.orders, async () => {
+      await db.syncQueue.update(itemId, {
+        payload: item.proposedPayload!,
+        proposedPayload: undefined,
+        status: 'PENDING',
+        errorMessage: undefined,
+        reasonCode: undefined,
+        updatedAt: Date.now(),
+      });
+      await db.orders.update(item.entityId, {
+        items: item.proposedPayload.items,
+        totalProductCost: item.proposedPayload.totalProductCost,
+        convenienceFee: item.proposedPayload.convenienceFee,
+        totalAmount: item.proposedPayload.totalAmount,
+        reconciliationMessage: 'Updated server price accepted. Waiting to sync.',
+        updatedAt: Date.now(),
+      });
+    });
+    await handleSyncNow();
   };
 
   const handleSignOut = () => {
@@ -273,6 +317,14 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+      {reconciliationNotice && (
+        <div role="alert" className="flex items-center justify-between bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>{reconciliationNotice}</span>
+          <button type="button" onClick={() => setReconciliationNotice(null)} aria-label="Dismiss order update">
+            Dismiss
+          </button>
+        </div>
+      )}
       <Navbar
         isOnline={!isSimulatedOffline}
         activeTab={activeTab}
@@ -414,13 +466,13 @@ export const App: React.FC = () => {
             </div>
 
             <Card>
-              {pendingSyncQueue.length === 0 ? (
+              {syncQueueItems.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-sm">
-                  ✓ All client mutations are currently synchronized with the backend!
+                  No client mutations have been queued.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200">
-                  {pendingSyncQueue.map((item) => (
+                  {syncQueueItems.map((item) => (
                     <div key={item.id} className="py-3 flex items-center justify-between text-xs">
                       <div>
                         <div className="font-semibold text-slate-800 flex items-center gap-2">
@@ -432,8 +484,32 @@ export const App: React.FC = () => {
                         <div className="text-slate-400 text-[11px] mt-0.5 font-mono">
                           Queued: {new Date(item.createdAt).toLocaleTimeString()} | Retries: {item.retryCount}
                         </div>
+                        {item.errorMessage && (
+                          <p role="status" className="mt-1 max-w-xl text-amber-700">
+                            {item.reasonCode ? `${item.reasonCode}: ` : ''}{item.errorMessage}
+                          </p>
+                        )}
+                        {item.status === 'MODIFIED' && item.proposedPayload && item.id !== undefined && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleAcceptModifiedOrder(item.id!)}
+                          >
+                            Accept updated total ({Number(item.proposedPayload.totalAmount).toFixed(2)})
+                          </Button>
+                        )}
                       </div>
-                      <Badge variant={item.status === 'PENDING' ? 'warning' : 'info'} size="sm">
+                      <Badge
+                        variant={
+                          item.status === 'PENDING' ||
+                          item.status === 'FAILED' ||
+                          item.status === 'MODIFIED' ||
+                          item.status === 'CONFLICT_REJECTED'
+                            ? 'warning'
+                            : 'info'
+                        }
+                        size="sm"
+                      >
                         {item.status}
                       </Badge>
                     </div>
