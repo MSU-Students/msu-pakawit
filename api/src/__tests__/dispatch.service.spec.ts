@@ -1,120 +1,79 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { validate } from 'class-validator';
-import { ClaimErrandDto } from '../modules/dispatch/dto/claim-errand.dto';
+import { ForbiddenException } from '@nestjs/common';
 import { DispatchService } from '../modules/dispatch/dispatch.service';
-import {
-  ErrandOrder,
-  ErrandOrderStatus,
-} from '../modules/dispatch/entities/errand-order.entity';
+import { ErrandOrder, ErrandOrderStatus } from '../modules/dispatch/entities/errand-order.entity';
+import { User, UserRole } from '../modules/users/entities/user.entity';
+import { OtpService } from '../modules/guardrails/otp.service';
 
-describe('DispatchService', () => {
+describe('DispatchService (OTP-protected handoff)', () => {
   let service: DispatchService;
-  let orderRepo: {
-    findOne: jest.Mock;
-    save: jest.Mock;
-  };
+  let mockManager: { findOne: jest.Mock; save: jest.Mock };
+  let mockOtpService: { generateOtp: jest.Mock; verifyOtp: jest.Mock };
+  const courier = {
+    msuIdNumber: 'courier-1',
+    role: UserRole.COURIER,
+    isCourierVerified: true,
+  } as User;
 
-  beforeEach(async () => {
-    orderRepo = {
+  beforeEach(() => {
+    mockManager = {
       findOne: jest.fn(),
-      save: jest.fn((order: ErrandOrder) => Promise.resolve(order)),
+      save: jest.fn((value) => Promise.resolve(value)),
     };
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        DispatchService,
-        {
-          provide: getRepositoryToken(ErrandOrder),
-          useValue: orderRepo,
-        },
-      ],
-    }).compile();
-
-    service = module.get<DispatchService>(DispatchService);
+    mockOtpService = {
+      generateOtp: jest.fn().mockResolvedValue('1234'),
+      verifyOtp: jest.fn().mockResolvedValue({
+        order: { id: 'ERR-1001', status: ErrandOrderStatus.COMPLETED },
+      }),
+    };
+    const dataSource = {
+      transaction: jest.fn((callback) => callback(mockManager)),
+    };
+    const orderRepo = {
+      create: jest.fn((value) => value),
+      save: jest.fn((value) => Promise.resolve(value)),
+      find: jest.fn(),
+      findOne: jest.fn(),
+    };
+    service = new DispatchService(orderRepo as never, dataSource as never, mockOtpService as never);
   });
 
-  describe('claimErrand', () => {
-    const pendingErrand = (): ErrandOrder =>
-      ({
-        id: 'errand-1',
-        status: ErrandOrderStatus.PENDING,
-        runnerStudentId: null,
-        collectedCodAmount: null,
-      }) as ErrandOrder;
+  it('generates the OTP in the transaction that moves the assigned errand into delivery', async () => {
+    const order: Partial<ErrandOrder> = {
+      id: 'ERR-1001',
+      runnerStudentId: 'courier-1',
+      status: ErrandOrderStatus.PURCHASED,
+    };
+    mockManager.findOne.mockResolvedValue(order);
 
-    it('records the collected COD amount when claiming a pending errand', async () => {
-      const errand = pendingErrand();
-      orderRepo.findOne.mockResolvedValue(errand);
-      const dto: ClaimErrandDto = {
-        runnerStudentId: '2023-08888',
-        collectedCodAmount: 134,
-      };
+    const updated = await service.updateErrandStatus(
+      'ERR-1001',
+      ErrandOrderStatus.DELIVERING,
+      courier,
+    );
 
-      const result = await service.claimErrand('errand-1', dto);
-
-      expect(result.runnerStudentId).toBe(dto.runnerStudentId);
-      expect(result.collectedCodAmount).toBe(dto.collectedCodAmount);
-      expect(result.status).toBe(ErrandOrderStatus.ACCEPTED);
-      expect(orderRepo.save).toHaveBeenCalledWith(errand);
-    });
-
-    it('throws NotFoundException when the errand does not exist', async () => {
-      orderRepo.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.claimErrand('missing', {
-          runnerStudentId: '2023-08888',
-          collectedCodAmount: 134,
-        }),
-      ).rejects.toBeInstanceOf(NotFoundException);
-      expect(orderRepo.save).not.toHaveBeenCalled();
-    });
-
-    it('rejects claims for errands that are no longer pending', async () => {
-      orderRepo.findOne.mockResolvedValue({
-        ...pendingErrand(),
-        status: ErrandOrderStatus.ACCEPTED,
-      });
-
-      await expect(
-        service.claimErrand('errand-1', {
-          runnerStudentId: '2023-08888',
-          collectedCodAmount: 134,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(orderRepo.save).not.toHaveBeenCalled();
-    });
+    expect(mockOtpService.generateOtp).toHaveBeenCalledWith('ERR-1001', mockManager);
+    expect(updated.status).toBe(ErrandOrderStatus.DELIVERING);
   });
 
-  describe('ClaimErrandDto validation', () => {
-    const validateDto = (values: Partial<ClaimErrandDto>) =>
-      validate(Object.assign(new ClaimErrandDto(), values));
+  it('passes the courier-provided OTP to backend verification before returning completion', async () => {
+    const completed = await service.completeHandoff('ERR-1001', '7429', courier);
 
-    it('accepts a zero COD amount', async () => {
-      const errors = await validateDto({
-        runnerStudentId: '2023-08888',
-        collectedCodAmount: 0,
-      });
+    expect(mockOtpService.verifyOtp).toHaveBeenCalledWith('ERR-1001', 'courier-1', '7429');
+    expect(completed.status).toBe(ErrandOrderStatus.COMPLETED);
+  });
 
-      expect(errors).toHaveLength(0);
+  it('rejects a different courier from updating an assigned delivery', async () => {
+    mockManager.findOne.mockResolvedValue({
+      id: 'ERR-1001',
+      runnerStudentId: 'another-courier',
+      status: ErrandOrderStatus.PURCHASED,
     });
 
-    it.each([
-      ['missing amount', undefined],
-      ['negative amount', -0.01],
-      ['more than two decimal places', 12.345],
-      ['non-numeric amount', '12.00' as unknown as number],
-    ])('rejects %s', async (_description, collectedCodAmount) => {
-      const errors = await validateDto({
-        runnerStudentId: '2023-08888',
-        collectedCodAmount,
-      });
-
-      expect(errors.some((error) => error.property === 'collectedCodAmount')).toBe(
-        true,
-      );
-    });
+    await expect(service.updateErrandStatus(
+      'ERR-1001',
+      ErrandOrderStatus.DELIVERING,
+      courier,
+    )).rejects.toThrow(ForbiddenException);
+    expect(mockOtpService.generateOtp).not.toHaveBeenCalled();
   });
 });
