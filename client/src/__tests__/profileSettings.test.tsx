@@ -57,7 +57,7 @@ const signIn = async () => {
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'admin.user' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await screen.findByTestId('profile-role');
+  await screen.findByRole('status');
 };
 
 describe('ProfileSettings', () => {
@@ -81,12 +81,15 @@ describe('ProfileSettings', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Role updated to COURIER.');
   });
 
-  it('does not show role editing controls to non-admin users', async () => {
+  it('denies non-admin users access to User Management', async () => {
     const client = createClient(studentProfile);
     render(<ProfileSettings client={client} />);
     await signIn();
 
-    expect(screen.getByTestId('profile-role')).toHaveTextContent('STUDENT');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Only administrators can access User Management.',
+    );
+    expect(screen.queryByTestId('profile-role')).not.toBeInTheDocument();
     expect(screen.queryByText('Manage user roles')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument();
   });

@@ -24,9 +24,15 @@ const roles: UserRole[] = ['STUDENT', 'EMPLOYEE', 'COURIER', 'ADMIN'];
 
 interface ProfileSettingsProps {
   client?: AuthenticatedApiClient;
+  onSignOut?: () => void;
+  onCurrentUserRoleChange?: (role: UserRole) => void;
 }
 
-export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiClient }) => {
+export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
+  client = apiClient,
+  onSignOut,
+  onCurrentUserRoleChange,
+}) => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -35,6 +41,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiCl
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(client.hasAccessToken);
   const [isSaving, setIsSaving] = useState(false);
+  const [isForbidden, setIsForbidden] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -46,21 +53,28 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiCl
       client.setAccessToken(null);
       setProfile(null);
       setError(response.error || 'Unable to load your profile.');
+      onSignOut?.();
       return false;
     }
 
     setProfile(response.data);
     setError('');
-    if (response.data.role === 'ADMIN') {
-      const usersResponse = await client.get<UserProfile[]>('/users');
-      if (!usersResponse.success || !usersResponse.data) {
-        setError(usersResponse.error || 'Unable to load user accounts.');
-        return true;
-      }
-      setUsers(usersResponse.data);
-      setSelectedUserId(response.data.id);
-      setSelectedRole(response.data.role);
+    onCurrentUserRoleChange?.(response.data.role);
+    if (response.data.role !== 'ADMIN') {
+      setIsForbidden(true);
+      setUsers([]);
+      return true;
     }
+
+    setIsForbidden(false);
+    const usersResponse = await client.get<UserProfile[]>('/users');
+    if (!usersResponse.success || !usersResponse.data) {
+      setError(usersResponse.error || 'Unable to load user accounts.');
+      return true;
+    }
+    setUsers(usersResponse.data);
+    setSelectedUserId(response.data.id);
+    setSelectedRole(response.data.role);
     return true;
   };
 
@@ -117,6 +131,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiCl
       currentUsers.map((user) => user.id === updatedUser.id ? updatedUser : user),
     );
     if (profile?.id === updatedUser.id) setProfile(updatedUser);
+    if (profile?.id === updatedUser.id) onCurrentUserRoleChange?.(updatedUser.role);
     setNotice(`Role updated to ${updatedUser.role}.`);
     setIsSaving(false);
   };
@@ -125,16 +140,18 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiCl
     client.setAccessToken(null);
     setProfile(null);
     setUsers([]);
+    setIsForbidden(false);
     setSelectedUserId('');
     setNotice('');
     setError('');
+    onSignOut?.();
   };
 
   return (
-    <section className="mx-auto max-w-3xl space-y-5" aria-labelledby="profile-settings-title">
+    <section className="mx-auto max-w-3xl space-y-5" aria-labelledby="user-management-title">
       <div>
-        <h1 id="profile-settings-title" className="text-2xl font-bold text-slate-900">Profile Settings</h1>
-        <p className="mt-1 text-sm text-slate-600">View your account details and manage roles if you are an administrator.</p>
+        <h1 id="user-management-title" className="text-2xl font-bold text-slate-900">User Management</h1>
+        <p className="mt-1 text-sm text-slate-600">Manage user accounts and roles.</p>
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
@@ -142,6 +159,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ client = apiCl
 
       {isLoading ? (
         <Card><p className="text-sm text-slate-600">Loading profile…</p></Card>
+      ) : isForbidden ? (
+        <Card><p role="alert" className="text-sm text-rose-700">Only administrators can access User Management.</p></Card>
       ) : profile ? (
         <>
           <Card>
