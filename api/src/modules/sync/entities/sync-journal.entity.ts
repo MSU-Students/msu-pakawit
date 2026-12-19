@@ -39,6 +39,24 @@ export class SyncJournal {
   status: SyncJournalStatus;
 
   @Column({ nullable: true })
+  clientOrderId: string | null;
+
+  @Column({ nullable: true })
+  serverOrderId: string | null;
+
+  @Column({ nullable: true })
+  userId: string | null;
+
+  @Column({ nullable: true })
+  finalStatus: string | null;
+
+  @Column('jsonb', { nullable: true })
+  conflictDetails: Record<string, any> | null;
+
+  @Column({ nullable: true })
+  ruleApplied: string | null;
+
+  @Column({ nullable: true })
   resolutionMessage: string;
 
   @CreateDateColumn()
