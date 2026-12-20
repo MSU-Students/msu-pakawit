@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -6,7 +6,6 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
-  IsOptional,
   IsString,
   Min,
   ValidateNested,
@@ -35,20 +34,20 @@ export class CheckoutItemDto {
 }
 
 export class CheckoutDto {
-  @ApiProperty({ example: 'Amina Radiamoda' })
+  @ApiProperty({ example: '2023-01429' })
   @IsString()
   @IsNotEmpty()
-  customerName: string;
+  buyerStudentId: string;
 
-  @ApiPropertyOptional({ example: '09171234567' })
-  @IsOptional()
-  @IsString()
-  contactNumber?: string;
-
-  @ApiProperty({ example: 'College of Engineering, MSU Main Campus' })
+  @ApiProperty({ example: 'store-uuid' })
   @IsString()
   @IsNotEmpty()
-  deliveryAddress: string;
+  storeId: string;
+
+  @ApiProperty({ example: 'Science Complex Drop Hub' })
+  @IsString()
+  @IsNotEmpty()
+  dropZone: string;
 
   @ApiProperty({ type: [CheckoutItemDto] })
   @IsArray()
