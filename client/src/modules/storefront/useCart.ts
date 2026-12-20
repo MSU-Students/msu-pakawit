@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { apiClient } from '../shared/apiClient';
 import { cartReducer } from './cartReducer';
 import type { CartLine } from './cartReducer';
 import type { ProductItem } from './types';
@@ -29,8 +30,22 @@ export function loadCart(storeId: string): CartLine[] {
   }
 }
 
+async function saveCartToServer(storeId: string, cart: CartLine[]) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (!apiClient.hasAccessToken) return;
+
+  await apiClient.put(`/cart/${storeId}`, {
+    items: cart.map((line) => ({
+      productId: line.product.id,
+      quantity: line.quantity,
+    })),
+    clientUpdatedAt: new Date().toISOString(),
+  });
+}
+
 export function useCart(storeId: string) {
   const [cart, dispatch] = useReducer(cartReducer, storeId, loadCart);
+  const isFirstRender = useRef(true);
 
   useEffect(() => {
     try {
@@ -38,6 +53,13 @@ export function useCart(storeId: string) {
     } catch {
       /* ignore quota / privacy-mode errors */
     }
+
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+
+    void saveCartToServer(storeId, cart);
   }, [cart, storeId]);
 
   const addItem = useCallback(

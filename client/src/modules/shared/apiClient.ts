@@ -6,6 +6,7 @@ export interface AuthenticatedApiClient {
   get<T>(path: string): Promise<ApiResponse<T>>;
   post<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
   patch<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
+  put<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
 }
 
 export class ApiClient implements AuthenticatedApiClient {
@@ -22,20 +23,6 @@ export class ApiClient implements AuthenticatedApiClient {
     this.baseUrl = baseUrl || envBaseUrl || '/api';
   }
 
-  async get<T>(path: string, accessToken?: string): Promise<ApiResponse<T>> {
-    try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      const data = await response.json();
-      return { success: true, data };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'API request failed' };
-    }
-  }
   get hasAccessToken(): boolean {
     return this.accessToken !== null;
   }
@@ -56,7 +43,15 @@ export class ApiClient implements AuthenticatedApiClient {
     return this.request<T>(path, 'PATCH', body);
   }
 
-  private async request<T>(path: string, method: string, body?: unknown): Promise<ApiResponse<T>> {
+  async put<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(path, 'PUT', body);
+  }
+
+  private async request<T>(
+    path: string,
+    method: string,
+    body?: unknown
+  ): Promise<ApiResponse<T>> {
     try {
       const headers: Record<string, string> = {};
       if (body !== undefined) headers['Content-Type'] = 'application/json';
