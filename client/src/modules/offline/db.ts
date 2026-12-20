@@ -42,6 +42,15 @@ export class MSUPakawitDatabase extends Dexie {
       syncQueue: '++id, entityType, entityId, action, status, createdAt',
       profileImages: 'id, updatedAt',
     });
+
+    this.version(3).stores({
+      stores: 'id, hostStudentId, vendorOrigin, isActive, isSynced, updatedAt',
+      products: 'id, storeId, category, isAvailable, isSynced, updatedAt',
+      orders: 'id, buyerStudentId, runnerStudentId, storeId, status, isSynced, createdAt',
+      academicSchedules: 'id, studentId, dayOfWeek, courseCode, isLocked',
+      syncQueue: '++id, entityType, entityId, clientOrderId, action, status, createdAt',
+      profileImages: 'id, updatedAt',
+    });
   }
 
   async saveProfileImage(image: string, userId: string) {
@@ -68,9 +77,17 @@ export class MSUPakawitDatabase extends Dexie {
     >
   ) {
     const now = Date.now();
+    const clientOrderId = item.entityType === 'ERRAND_ORDER'
+      ? item.clientOrderId ?? item.payload.clientOrderId ?? item.entityId
+      : item.clientOrderId;
+    const payload = clientOrderId
+      ? { ...item.payload, clientOrderId }
+      : item.payload;
 
     return await this.syncQueue.add({
       ...item,
+      ...(clientOrderId ? { clientOrderId } : {}),
+      payload,
       status: 'PENDING',
       retryCount: 0,
       createdAt: now,
@@ -81,7 +98,7 @@ export class MSUPakawitDatabase extends Dexie {
   async getPendingSyncItems() {
     return await this.syncQueue
       .where('status')
-      .equals('PENDING')
+      .anyOf('PENDING', 'FAILED')
       .toArray();
   }
 }

@@ -1,4 +1,31 @@
 import { db } from './db';
+import type { SyncQueueItem, SyncStatus } from './types';
+
+type ReconciliationResult = {
+  clientSyncId?: number;
+  entityId: string;
+  status: 'COMMITTED' | 'DUPLICATE_SKIPPED' | 'MODIFIED' | 'CONFLICT_REJECTED' | 'FAILED_RETRYABLE' | 'SYNCED';
+  serverOrderId?: string;
+  reasonCode?: string;
+  message?: string;
+  proposedPayload?: Record<string, any>;
+};
+
+function localStatus(status: ReconciliationResult['status']): SyncStatus {
+  switch (status) {
+    case 'COMMITTED':
+    case 'SYNCED':
+      return 'SYNCED';
+    case 'DUPLICATE_SKIPPED':
+      return 'DUPLICATE_SKIPPED';
+    case 'MODIFIED':
+      return 'MODIFIED';
+    case 'CONFLICT_REJECTED':
+      return 'CONFLICT_REJECTED';
+    case 'FAILED_RETRYABLE':
+      return 'FAILED';
+  }
+}
 
 export class SyncEngine {
   private isSyncing = false;
@@ -58,26 +85,64 @@ export class SyncEngine {
           body: JSON.stringify({ batch: pendingItems }),
         });
 
-        if (response.ok) {
-          await response.json();
-          // Mark completed
-          for (const item of pendingItems) {
-            if (item.id) {
-              await db.syncQueue.update(item.id, { status: 'SYNCED', updatedAt: Date.now() });
-              successful++;
-            }
-          }
-        } else {
+        if (!response.ok) {
           throw new Error(`Sync API responded with status ${response.status}`);
         }
-      } catch (err: any) {
+        const body = await response.json() as { results?: ReconciliationResult[] };
+        const results = new Map<number | undefined, ReconciliationResult>(
+          (body.results ?? []).map((result): [number | undefined, ReconciliationResult] => [
+            result.clientSyncId,
+            result,
+          ]),
+        );
+        for (const item of pendingItems) {
+          if (!item.id) continue;
+          const result = results.get(item.id);
+          if (!result) {
+            throw new Error(`Sync API omitted a result for queue item ${item.id}`);
+          }
+          const status = localStatus(result.status);
+          const updates: Partial<SyncQueueItem> = {
+            status,
+            serverOrderId: result.serverOrderId,
+            errorMessage: result.message,
+            reasonCode: result.reasonCode,
+            proposedPayload: result.proposedPayload,
+            retryCount: status === 'FAILED' ? item.retryCount + 1 : item.retryCount,
+            updatedAt: Date.now(),
+          };
+          await db.syncQueue.update(item.id, updates);
+          if (status === 'SYNCED' || status === 'DUPLICATE_SKIPPED') successful++;
+          else if (status === 'FAILED' || status === 'MODIFIED' || status === 'CONFLICT_REJECTED') failed++;
+
+          if (item.entityType === 'ERRAND_ORDER') {
+            await db.orders.update(item.entityId, {
+              ...(result.serverOrderId ? { serverOrderId: result.serverOrderId } : {}),
+              reconciliationStatus: status,
+              reconciliationMessage: result.message,
+              isSynced: status === 'SYNCED' || status === 'DUPLICATE_SKIPPED',
+              updatedAt: Date.now(),
+            });
+            if (status === 'MODIFIED' || status === 'CONFLICT_REJECTED') {
+              window.dispatchEvent(new CustomEvent('order-reconciliation-notification', {
+                detail: {
+                  clientOrderId: item.clientOrderId ?? item.payload.clientOrderId ?? item.entityId,
+                  status,
+                  message: result.message ?? 'Your queued order needs attention.',
+                  reasonCode: result.reasonCode,
+                },
+              }));
+            }
+          }
+        }
+      } catch (err: unknown) {
         // Handle failure - mark back to PENDING or increment retry
         for (const item of pendingItems) {
           if (item.id) {
             await db.syncQueue.update(item.id, {
               status: 'FAILED',
               retryCount: item.retryCount + 1,
-              errorMessage: err?.message || 'Network error during sync',
+              errorMessage: err instanceof Error ? err.message : 'Network error during sync',
               updatedAt: Date.now(),
             });
             failed++;
