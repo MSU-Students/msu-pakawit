@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ScheduleGuardService } from '../modules/guardrails/schedule-guard.service';
 import { AcademicScheduleQueryService } from '../modules/guardrails/academic-schedule-query.service';
 import { AcademicEventType } from '../modules/guardrails/entities/academic-event.entity';
+import { TimeLockReasonCode } from '../modules/guardrails/time-lock.types';
 import { User, UserRole } from '../modules/users/entities/user.entity';
 import { UserService } from '../modules/users/user.service';
 
@@ -91,11 +92,15 @@ describe('ScheduleGuardService (Academic Time-Lock System)', () => {
   });
 
   describe('with parsed academic calendar data', () => {
-    const buildService = async (events: Array<Record<string, unknown>>) => {
+    const buildService = async (
+      events: Array<Record<string, unknown>>,
+      role: UserRole = UserRole.STUDENT,
+    ) => {
       const queryService = {
         getStudentSchedule: jest.fn().mockResolvedValue({
           msuIdNumber: '2023-01429',
           userId: 'u-1',
+          role,
           term: '2026-2027-1',
           calendarId: 'cal-1',
           calendarVersion: 2,
@@ -184,6 +189,32 @@ describe('ScheduleGuardService (Academic Time-Lock System)', () => {
       expect(result.isLocked).toBe(true);
       expect(result.reason).toContain('examination period');
       expect(result.academicEvent?.title).toBe('Final Examinations');
+    });
+
+    it('does not apply parsed schedule or calendar rules to non-student roles', async () => {
+      const parsedService = await buildService(
+        [
+          {
+            id: 'e-2',
+            title: 'Final Examinations',
+            eventType: AcademicEventType.EXAM_PERIOD,
+            startsOn: '2026-09-28',
+            endsOn: '2026-10-02',
+            affectsTimeLock: true,
+          },
+        ],
+        UserRole.ADMIN,
+      );
+
+      const result = await parsedService.checkCourierScheduleLock(
+        '2023-01429',
+        new Date('2026-09-28T09:00:00'),
+      );
+
+      expect(result.isLocked).toBe(false);
+      expect(result.reasonCode).toBe(TimeLockReasonCode.ROLE_NOT_ELIGIBLE);
+      expect(result.role).toBe(UserRole.ADMIN);
+      expect(result.message).toMatch(/apply only to student couriers/i);
     });
   });
 });

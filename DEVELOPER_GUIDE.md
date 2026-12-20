@@ -243,6 +243,22 @@ Each import creates an `academic_calendars` revision for its `term` (`PENDING` â
 
 Other backend modules can inject `AcademicScheduleQueryService` from `GuardrailsModule` instead of querying guardrails tables directly.
 
+### 6.4 Time-Lock Enforcement, Overrides & Audit (US-2.4.2)
+
+Time-lock enforcement is layered on top of the parsed calendar and read model from sections 6.1-6.3, so every decision uses the active imported schedule instead of a separate copy of the data:
+
+- **Role check**: `TimeLockService` resolves the authenticated user and applies restrictions only to eligible roles (`STUDENT`, `COURIER`). `ADMIN` and `EMPLOYEE` accounts bypass the lock with an explicit `ROLE_NOT_ELIGIBLE` decision message.
+- **Decision source**: for eligible users, `TimeLockService` delegates to `ScheduleGuardService`, which queries `AcademicScheduleQueryService.getStudentSchedule`. The decision therefore honors the active calendar revision, overlapping class blocks, holidays/suspensions (`HOLIDAY` / `SUSPENSION` events unlock the courier), and examination periods (`EXAM_PERIOD` locks the courier). Clear member-facing messages explain the conflicting course, room, unlock time, or academic event.
+- **Route guard**: `AcademicTimeLockGuard` protects restricted routes such as `PATCH /api/errands/:id/claim` (feature tag `ERRAND_CLAIM`) and returns HTTP `423 Locked` with the decision details and user-facing message when blocked.
+- **Status endpoint**: `GET /api/guardrails/time-lock/status?timestamp=...` evaluates the authenticated user's current role and calendar state (useful for UI banners and login-time checks).
+- **Overrides**: authorized staff (`ADMIN`, `EMPLOYEE`) can grant, list, and revoke time-bound overrides:
+  - `POST /api/guardrails/time-lock/overrides` (body includes `msuIdNumber`, `reason`, optional `startsAt`, required future `expiresAt`)
+  - `GET /api/guardrails/time-lock/overrides?userId=...&msuIdNumber=...&isActive=...`
+  - `DELETE /api/guardrails/time-lock/overrides/:id`
+
+  An active override converts a would-be block into an `ADMIN_OVERRIDE` allow decision that records the override id, expiry, and reason.
+- **Audit logging**: every decision (`ACCESS_ALLOWED` / `ACCESS_BLOCKED`) and override lifecycle action (`OVERRIDE_GRANTED` / `OVERRIDE_REVOKED`) is written to `time_lock_audit_logs` with the user, role, feature, reason code, message, evaluated timestamp, and calendar/context details. Staff can query these logs via `GET /api/guardrails/time-lock/audit?userId=...&msuIdNumber=...&action=...&feature=...&from=...&to=...&limit=...`.
+- **Database migrations**: `1793600000000-CreateAcademicCalendarTables` creates/extends the academic schedule, calendar, event, and review-flag tables used by both US-2.4.1 and US-2.4.2; `1793700000000-CreateTimeLockTables` adds the override and audit-log tables.
 
 ---
 

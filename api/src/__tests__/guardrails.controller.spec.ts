@@ -6,6 +6,7 @@ import { AcademicScheduleImportService } from '../modules/guardrails/academic-sc
 import { AcademicScheduleQueryService } from '../modules/guardrails/academic-schedule-query.service';
 import { OtpService } from '../modules/guardrails/otp.service';
 import { ScheduleGuardService } from '../modules/guardrails/schedule-guard.service';
+import { TimeLockService } from '../modules/guardrails/time-lock.service';
 import { ScheduleReviewStatus } from '../modules/guardrails/entities/schedule-review-flag.entity';
 import { JwtAuthGuard } from '../modules/shared/security/jwt-auth.guard';
 import { RolesGuard } from '../modules/users/roles.guard';
@@ -17,6 +18,7 @@ describe('GuardrailsController', () => {
   let scheduleImportService: Record<string, jest.Mock>;
   let scheduleQueryService: Record<string, jest.Mock>;
   let otpService: Record<string, jest.Mock>;
+  let timeLockService: Record<string, jest.Mock>;
 
   const request = { user: { sub: 'admin-1' } } as never;
 
@@ -39,6 +41,15 @@ describe('GuardrailsController', () => {
       generateOtp: jest.fn().mockResolvedValue('1234'),
       verifyOtp: jest.fn().mockResolvedValue({ success: true }),
     };
+    timeLockService = {
+      evaluateUserAccess: jest
+        .fn()
+        .mockResolvedValue({ allowed: true, isLocked: false }),
+      createOverride: jest.fn().mockResolvedValue({ id: 'override-1' }),
+      listOverrides: jest.fn().mockResolvedValue([]),
+      revokeOverride: jest.fn().mockResolvedValue({ id: 'override-1' }),
+      listAuditLogs: jest.fn().mockResolvedValue([]),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [GuardrailsController],
@@ -47,6 +58,7 @@ describe('GuardrailsController', () => {
         { provide: AcademicScheduleImportService, useValue: scheduleImportService },
         { provide: AcademicScheduleQueryService, useValue: scheduleQueryService },
         { provide: OtpService, useValue: otpService },
+        { provide: TimeLockService, useValue: timeLockService },
         { provide: JwtService, useValue: { verifyAsync: jest.fn() } },
         { provide: UserService, useValue: { findById: jest.fn() } },
         JwtAuthGuard,
@@ -108,5 +120,16 @@ describe('GuardrailsController', () => {
       { status: ScheduleReviewStatus.RESOLVED, note: 'checked' },
       'admin-1',
     );
+  });
+
+  it('evaluates time-lock status for the authenticated user', async () => {
+    await controller.getTimeLockStatus(request, {
+      timestamp: '2026-09-28T09:00:00.000Z',
+    });
+
+    expect(timeLockService.evaluateUserAccess).toHaveBeenCalledWith('admin-1', {
+      feature: 'TIME_LOCK_STATUS',
+      timestamp: new Date('2026-09-28T09:00:00.000Z'),
+    });
   });
 });

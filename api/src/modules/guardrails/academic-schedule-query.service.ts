@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, Repository } from 'typeorm';
 import { UserService } from '../users/user.service';
+import { UserRole } from '../users/entities/user.entity';
 import {
   AcademicCalendar,
   AcademicCalendarStatus,
@@ -18,6 +19,7 @@ export interface GetStudentScheduleOptions {
 export interface StudentScheduleView {
   msuIdNumber: string;
   userId: string;
+  role: UserRole;
   term: string | null;
   calendarId: string | null;
   calendarVersion: number | null;
@@ -133,6 +135,7 @@ export class AcademicScheduleQueryService {
     return {
       msuIdNumber: user.msuIdNumber,
       userId: user.id,
+      role: user.role,
       term: calendar?.term ?? null,
       calendarId: calendar?.id ?? null,
       calendarVersion: calendar?.version ?? null,
