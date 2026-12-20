@@ -194,6 +194,56 @@ To protect academic performance, MSU Pakawit enforces strict guardrails:
    - Errand task acceptance buttons are locked.
    - Warning banner displays the conflicting course code and room.
 
+### 6.1 Registrar Schedule Import & Parser
+
+The guardrails module parses the MSU academic calendar so time-lock decisions reflect real schedule data. Registrar exports are accepted as CSV or JSON through `POST /api/guardrails/schedules/import` (or `POST /api/guardrails/schedules/sync`; administrator only).
+
+CSV supports class rows and optional academic-event rows in the same file. The parser normalizes weekday names/numbers, 12-hour and 24-hour times, quoted commas, and `YYYY-MM-DD` dates.
+
+```csv
+msuIdNumber,courseCode,courseTitle,dayOfWeek,startTime,endTime,room
+2023-01429,CS121,Data Structures and Algorithms,Monday,8:30 AM,10:00,Science Complex Lab 2
+2023-01429,MATH54,Discrete Mathematics,Wed,13:00,14:30,Kasadpan Hall 302
+```
+
+Academic events can be supplied as a second CSV shape or through the JSON `events` array:
+
+```csv
+recordType,title,eventType,startsOn,endsOn,affectsTimeLock
+EVENT,Founding Anniversary,HOLIDAY,2026-09-27,2026-09-27,true
+EVENT,Final Examinations,EXAM_PERIOD,2026-10-12,2026-10-16,true
+```
+
+Event rows use `title`, `eventType` (`HOLIDAY`, `SUSPENSION`, `EXAM_PERIOD`, `CAMPUS_EVENT`, `OTHER`), `startsOn`, `endsOn`, and optional `affectsTimeLock`:
+
+```json
+{
+  "term": "2026-2027-1",
+  "format": "JSON",
+  "content": "{\"classes\":[{\"msuIdNumber\":\"2023-01429\",\"courseCode\":\"CS121\",\"courseTitle\":\"Data Structures\",\"dayOfWeek\":1,\"startTime\":\"08:30\",\"endTime\":\"10:00\",\"room\":\"Lab 2\"}],\"events\":[{\"title\":\"Founding Anniversary\",\"eventType\":\"HOLIDAY\",\"startsOn\":\"2026-09-27\",\"endsOn\":\"2026-09-27\"}]}"
+}
+```
+
+Parser behavior:
+- Valid class blocks are stored in `academic_schedules`; academic events are stored in `academic_events`.
+- Missing required fields, invalid days/times, bad dates, unknown students, duplicate entries, and overlapping classes are written to `schedule_review_flags` for administrator review instead of silently discarding the whole import.
+- `dryRun: true` parses and reports issues without persisting anything.
+
+### 6.2 Versioning & Consistency
+
+Each import creates an `academic_calendars` revision for its `term` (`PENDING` → `ACTIVE`). A successful import supersedes the previous `ACTIVE` calendar for that term and replaces that term's class blocks, so every downstream consumer reads the same revision. If no usable entries are parsed, the new revision is marked `FAILED` and the previous `ACTIVE` calendar remains in service. Concurrent imports for one term are serialized with a PostgreSQL advisory lock.
+
+### 6.3 Downstream Read API
+
+- `GET /api/guardrails/schedules/:msuIdNumber?term=...&at=YYYY-MM-DD` — parsed class schedule + active academic events for a student.
+- `GET /api/guardrails/academic-events?term=...&from=...&to=...` — parsed calendar events.
+- `GET /api/guardrails/schedule-lock?msuIdNumber=...` — guard decision, now including holiday/suspension unlock and exam-period lock behavior.
+- `GET /api/guardrails/schedules/imports` and `GET /api/guardrails/schedules/imports/:id` — import history and per-import review flags (administrator only).
+- `GET /api/guardrails/schedules/review-flags` and `PATCH /api/guardrails/schedules/review-flags/:id` — list and resolve/ignore flagged entries (administrator only).
+
+Other backend modules can inject `AcademicScheduleQueryService` from `GuardrailsModule` instead of querying guardrails tables directly.
+
+
 ---
 
 ## 7. Campus Drop-Zone 4-Digit OTP Protocol
@@ -235,7 +285,9 @@ cd api && npm test
 ```
 **Test Coverage Includes:**
 - `health.controller.spec.ts`: System status and sprint module registration.
-- `schedule-guard.service.spec.ts`: Courier class schedule conflict checking.
+- `academic-schedule.parser.spec.ts`: CSV/JSON parsing, time/day normalization, malformed rows, duplicates, and overlaps.
+- `academic-schedule-import.service.spec.ts`: Versioned imports, student resolution, supersession, review flags, and dry runs.
+- `schedule-guard.service.spec.ts`: Courier class schedule conflict checking, holiday unlocks, and exam-period locks.
 - `otp.service.spec.ts`: 4-digit OTP generation, expiration, retry throttling, and validation.
 - `sync.service.spec.ts`: Batch outbox reconciliation and journal logging.
 - `storefront.service.spec.ts`: Automatic zero-capital catalog markup computation.
