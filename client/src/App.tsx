@@ -16,8 +16,10 @@ import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidato
 import { UserProfile } from './modules/users/UserProfile';
 import { SignIn } from './modules/auth/SignIn';
 import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
+import { placeOrder } from './modules/dispatch/placeOrder';
 import type { VirtualStore, ProductItem } from './modules/storefront/types';
 import type { ErrandTask } from './modules/dispatch/types';
+import type { PlaceOrderData } from './modules/dispatch/placeOrder';
 import type { ScheduleBlock } from './modules/guardrails/types';
 
 // Mock seed data for Sprint 0 inception showcase
@@ -173,8 +175,9 @@ export const App: React.FC = () => {
     return () => syncEngine.cleanup();
   }, []);
 
-  const handlePlaceOrder = async (orderData: any) => {
-    const newTaskId = `ERR-${Math.floor(1000 + Math.random() * 9000)}`;
+  const handlePlaceOrder = async (orderData: PlaceOrderData) => {
+    const isOnline = !isSimulatedOffline && navigator.onLine;
+    const newTaskId = await placeOrder(orderData, '2023-99999', isOnline);
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: mockStore.name,
@@ -187,31 +190,6 @@ export const App: React.FC = () => {
       buyerName: 'Current Student User',
       createdAt: Date.now(),
     };
-
-    // Save to Dexie IndexedDB
-    await db.orders.put({
-      id: newTaskId,
-      buyerStudentId: '2023-99999',
-      storeId: mockStore.id,
-      items: orderData.items,
-      totalProductCost: orderData.totalProductCost,
-      convenienceFee: orderData.convenienceFee,
-      totalAmount: orderData.totalAmount,
-      dropZone: orderData.dropZone,
-      status: 'PENDING',
-      otpCode: '7429',
-      isSynced: !isSimulatedOffline,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-
-    // Queue in Dexie outbox
-    await db.queueSync({
-      entityType: 'ERRAND_ORDER',
-      entityId: newTaskId,
-      action: 'CREATE',
-      payload: newTask,
-    });
 
     setTasks((prev) => [newTask, ...prev]);
     setActiveTab('dispatch');

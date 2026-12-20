@@ -10,12 +10,13 @@ import { useCart } from './useCart';
 import { getItemCount, MAX_QUANTITY } from './cartReducer';
 import type { VirtualStore, ProductItem } from './types';
 import { Button } from '../shared/Button';
+import type { PlaceOrderData } from '../dispatch/placeOrder';
 
 
 export interface StoreCatalogProps {
   store: VirtualStore;
   products: ProductItem[];
-  onPlaceOrder?: (orderData: any) => void;
+  onPlaceOrder?: (orderData: PlaceOrderData) => Promise<void> | void;
 }
 
 export const StoreCatalog: React.FC<StoreCatalogProps> = ({
@@ -25,6 +26,8 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
 }) => {
   const { cart, addItem, removeItem, setQuantity, clearCart } = useCart(store.id);
   const [selectedDropZone, setSelectedDropZone] = useState('Science Complex Drop Hub');
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -100,9 +103,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
     store.defaultConvenienceFee
   );
 
-  const handleCheckout = () => {
-    if (cart.length === 0) return;
-    const orderData = {
+  const handleCheckout = async () => {
+    if (cart.length === 0 || isPlacingOrder) return;
+    const orderData: PlaceOrderData = {
       storeId: store.id,
       dropZone: selectedDropZone,
       items: cart.map((i) => ({
@@ -115,8 +118,18 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
       convenienceFee: pricingBreakdown.convenienceFee,
       totalAmount: pricingBreakdown.grandTotal,
     };
-    onPlaceOrder?.(orderData);
-    clearCart();
+    setIsPlacingOrder(true);
+    setOrderError(null);
+    try {
+      await onPlaceOrder?.(orderData);
+      clearCart();
+    } catch (error) {
+      setOrderError(
+        error instanceof Error ? error.message : 'Could not place the order. Please try again.',
+      );
+    } finally {
+      setIsPlacingOrder(false);
+    }
   };
 
   return (
@@ -306,12 +319,19 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   </div>
                 </div>
 
+                {orderError && (
+                  <p role="alert" className="text-sm text-rose-700">
+                    {orderError}
+                  </p>
+                )}
                 <Button
                   variant="primary"
                   className="w-full"
                   onClick={handleCheckout}
+                  disabled={cart.length === 0}
+                  isLoading={isPlacingOrder}
                 >
-                  Place Errand Request (COD)
+                  {isPlacingOrder ? 'Placing Order...' : 'Place Errand Request (COD)'}
                 </Button>
 
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 p-2 rounded">

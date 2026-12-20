@@ -1,4 +1,5 @@
 import { db } from './db';
+import { apiClient } from '../shared/apiClient';
 
 export class SyncEngine {
   private isSyncing = false;
@@ -50,37 +51,66 @@ export class SyncEngine {
         }
       }
 
-      // Send to API batch endpoint
-      try {
-        const response = await fetch(this.apiEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batch: pendingItems }),
-        });
+      const orderItems = pendingItems.filter(
+        (item) => item.entityType === 'ERRAND_ORDER' && item.action === 'CREATE',
+      );
+      const batchItems = pendingItems.filter(
+        (item) => item.entityType !== 'ERRAND_ORDER' || item.action !== 'CREATE',
+      );
 
-        if (response.ok) {
+      for (const item of orderItems) {
+        if (!item.id) continue;
+
+        try {
+          const response = await apiClient.post<{ id: string }>('/errands', item.payload);
+          if (!response.success || !response.data?.id) {
+            throw new Error(response.error || 'The server did not confirm the order.');
+          }
+
+          await db.syncQueue.update(item.id, { status: 'SYNCED', updatedAt: Date.now() });
+          await db.orders.update(item.entityId, { isSynced: true, updatedAt: Date.now() });
+          successful++;
+        } catch (error) {
+          await db.syncQueue.update(item.id, {
+            status: 'FAILED',
+            retryCount: item.retryCount + 1,
+            errorMessage: error instanceof Error ? error.message : 'Order sync failed',
+            updatedAt: Date.now(),
+          });
+          failed++;
+        }
+      }
+
+      if (batchItems.length > 0) {
+        try {
+          const response = await fetch(this.apiEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ batch: batchItems }),
+          });
+
+          if (!response.ok) {
+            throw new Error(`Sync API responded with status ${response.status}`);
+          }
+
           await response.json();
-          // Mark completed
-          for (const item of pendingItems) {
+          for (const item of batchItems) {
             if (item.id) {
               await db.syncQueue.update(item.id, { status: 'SYNCED', updatedAt: Date.now() });
               successful++;
             }
           }
-        } else {
-          throw new Error(`Sync API responded with status ${response.status}`);
-        }
-      } catch (err: any) {
-        // Handle failure - mark back to PENDING or increment retry
-        for (const item of pendingItems) {
-          if (item.id) {
-            await db.syncQueue.update(item.id, {
-              status: 'FAILED',
-              retryCount: item.retryCount + 1,
-              errorMessage: err?.message || 'Network error during sync',
-              updatedAt: Date.now(),
-            });
-            failed++;
+        } catch (error) {
+          for (const item of batchItems) {
+            if (item.id) {
+              await db.syncQueue.update(item.id, {
+                status: 'FAILED',
+                retryCount: item.retryCount + 1,
+                errorMessage: error instanceof Error ? error.message : 'Network error during sync',
+                updatedAt: Date.now(),
+              });
+              failed++;
+            }
           }
         }
       }
