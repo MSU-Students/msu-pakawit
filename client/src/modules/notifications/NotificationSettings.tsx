@@ -4,6 +4,7 @@ import { Button } from '../shared/Button';
 import { Card } from '../shared/Card';
 import { apiClient } from '../shared/apiClient';
 import { storefrontApi } from '../storefront/storefrontApi';
+import { DEMO_ERRAND_ID } from '../dispatch/ErrandDetails';
 import type { NotificationPreferences } from './notificationsApi';
 import { notificationsApi } from './notificationsApi';
 
@@ -31,6 +32,10 @@ export const NotificationSettings: React.FC = () => {
   const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     'Notification' in window ? Notification.permission : 'unsupported'
   );
+  const [demoPreferences, setDemoPreferences] = useState<NotificationPreferences>({
+    statusChanges: true,
+    assignments: true,
+  });
   const [loading, setLoading] = useState(false);
   const [savingPreference, setSavingPreference] = useState(false);
   const [error, setError] = useState('');
@@ -187,6 +192,64 @@ export const NotificationSettings: React.FC = () => {
     setMessage('Notification preferences saved.');
   };
 
+  const showDemoNotification = async (type: keyof NotificationPreferences) => {
+    setError('');
+    setMessage('');
+    if (!demoPreferences[type]) {
+      setMessage(`The demo ${type === 'statusChanges' ? 'status-change' : 'assignment'} preference is off.`);
+      return;
+    }
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      setError('This browser does not support service-worker notifications.');
+      return;
+    }
+    if (!window.isSecureContext) {
+      setError('Notifications require a secure connection (HTTPS or localhost).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let permission = Notification.permission;
+      if (permission === 'default') {
+        permission = await Notification.requestPermission();
+        setBrowserPermission(permission);
+      }
+      if (permission !== 'granted') {
+        setMessage(permission === 'denied'
+          ? 'Notifications are blocked. Change this site’s permission in your browser settings to try the demo.'
+          : 'Notification permission was not granted.');
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.register('/service-worker.js');
+      const readyRegistration = await navigator.serviceWorker.ready;
+      const activeRegistration = readyRegistration.active ? readyRegistration : registration;
+      const status = type === 'statusChanges' ? 'DELIVERING' : 'ACCEPTED';
+      const notificationType = type === 'statusChanges' ? 'status' : 'assignment';
+      await activeRegistration.showNotification(
+        type === 'statusChanges' ? 'Demo: errand status updated' : 'Demo: courier assigned',
+        {
+          body: `Demo errand #${DEMO_ERRAND_ID} is now ${status}.`,
+          icon: '/favicon.ico',
+          badge: '/favicon.ico',
+          data: {
+            type: notificationType,
+            errandId: DEMO_ERRAND_ID,
+            status,
+            url: `/errands/${encodeURIComponent(DEMO_ERRAND_ID)}?status=${status}`,
+          },
+        },
+      );
+      setBrowserPermission('granted');
+      setMessage('Demo notification displayed locally. It was not sent by the API; click it to preview the errand detail page.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not display the demo notification.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
@@ -195,9 +258,57 @@ export const NotificationSettings: React.FC = () => {
           Notification preferences
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          Choose which errand updates you receive. Browser permission is requested only after you choose to enable notifications.
+          Choose which order and errand updates you receive. Browser permission is requested only after you choose to enable notifications.
         </p>
       </div>
+
+      <Card className="space-y-4 border-msu-gold">
+        <div>
+          <h3 className="font-semibold text-slate-900">Try a notification demo</h3>
+          <p className="mt-1 text-sm text-slate-600">
+            No account, database, or VAPID keys needed. These previews are generated on this browser only and are not sent by the server.
+          </p>
+        </div>
+        <fieldset disabled={loading} className="space-y-3">
+          <legend className="mb-2 text-sm font-medium text-slate-700">Demo notification preferences</legend>
+          <label className="flex items-start gap-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-msu-maroon"
+              checked={demoPreferences.statusChanges}
+              onChange={(event) => setDemoPreferences((current) => ({ ...current, statusChanges: event.target.checked }))}
+            />
+            <span>Allow demo status-change notifications</span>
+          </label>
+          <label className="flex items-start gap-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-msu-maroon"
+              checked={demoPreferences.assignments}
+              onChange={(event) => setDemoPreferences((current) => ({ ...current, assignments: event.target.checked }))}
+            />
+            <span>Allow demo assignment notifications</span>
+          </label>
+        </fieldset>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            isLoading={loading}
+            disabled={loading}
+            onClick={() => void showDemoNotification('statusChanges')}
+          >
+            Test status-change notification
+          </Button>
+          <Button
+            variant="outline"
+            isLoading={loading}
+            disabled={loading}
+            onClick={() => void showDemoNotification('assignments')}
+          >
+            Test assignment notification
+          </Button>
+        </div>
+      </Card>
 
       {!accessToken ? (
         <Card>

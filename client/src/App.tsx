@@ -8,7 +8,7 @@ import { StoreCatalog } from './modules/storefront/StoreCatalog';
 import { ProductManagement } from './modules/storefront/ProductManagement';
 import { storefrontApi } from './modules/storefront/storefrontApi';
 import { ErrandFeed } from './modules/dispatch/ErrandFeed';
-import { ErrandDetails } from './modules/dispatch/ErrandDetails';
+import { DEMO_ERRAND_ID, ErrandDetails } from './modules/dispatch/ErrandDetails';
 import { NotificationSettings } from './modules/notifications/NotificationSettings';
 import { AcademicScheduleGuard } from './modules/guardrails/AcademicScheduleGuard';
 import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal';
@@ -361,7 +361,11 @@ export const App: React.FC = () => {
         </div>
 
         {detailErrandId ? (
-          <ErrandDetails errandId={detailErrandId} onBack={() => handleTabChange('dispatch')} />
+          <ErrandDetails
+            errandId={detailErrandId}
+            isDemo={detailErrandId === DEMO_ERRAND_ID}
+            onBack={() => handleTabChange('dispatch')}
+          />
         ) : (
           <>
         {activeTab === 'storefront' && (

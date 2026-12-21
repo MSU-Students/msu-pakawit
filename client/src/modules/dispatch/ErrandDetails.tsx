@@ -18,9 +18,18 @@ interface ErrandDetailRecord {
 interface ErrandDetailsProps {
   errandId: string;
   onBack: () => void;
+  isDemo?: boolean;
 }
 
-export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack }) => {
+export const DEMO_ERRAND_ID = 'DEMO-ERRAND-1001';
+
+const demoStatusFromUrl = (): ErrandStatus => {
+  const status = new URLSearchParams(window.location.search).get('status');
+  const statuses: ErrandStatus[] = ['PENDING', 'ACCEPTED', 'PURCHASED', 'DELIVERING', 'COMPLETED', 'CANCELLED'];
+  return statuses.find((candidate) => candidate === status) ?? 'DELIVERING';
+};
+
+export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack, isDemo = false }) => {
   const [errand, setErrand] = useState<ErrandDetailRecord | null>(null);
   const [error, setError] = useState('');
   const [username, setUsername] = useState('');
@@ -42,6 +51,16 @@ export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack }
     let active = true;
     setErrand(null);
     setError('');
+    if (isDemo) {
+      setErrand({
+        id: errandId,
+        status: demoStatusFromUrl(),
+        dropZone: 'Science Complex Demo Hub',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      return () => { active = false; };
+    }
     apiClient.get<ErrandDetailRecord>(`/errands/${encodeURIComponent(errandId)}`)
       .then((response) => {
         if (!active) return;
@@ -53,7 +72,7 @@ export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack }
       })
       .catch((cause: Error) => active && setError(cause.message));
     return () => { active = false; };
-  }, [errandId]);
+  }, [errandId, isDemo]);
 
   const signInToView = async (event: FormEvent) => {
     event.preventDefault();
@@ -82,7 +101,9 @@ export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack }
       <Card>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Errand details</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              {isDemo ? 'Demo errand details (local preview)' : 'Errand details'}
+            </p>
             <h2 className="mt-1 break-all font-mono text-lg font-bold text-slate-900">#{errandId}</h2>
           </div>
           {errand && <RunnerStatusBadge status={errand.status} />}
@@ -90,7 +111,7 @@ export const ErrandDetails: React.FC<ErrandDetailsProps> = ({ errandId, onBack }
         {error ? (
           <div className="mt-4 space-y-3">
             <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>
-            {error.includes('401') && (
+            {!isDemo && error.includes('401') && (
               <form className="grid gap-3 sm:grid-cols-2" onSubmit={signInToView}>
                 <label className="grid gap-1 text-sm font-medium text-slate-700">
                   Username

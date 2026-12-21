@@ -76,18 +76,19 @@ describe('PushNotificationsService', () => {
 
     const sendNotification = jest.mocked(webPush.sendNotification);
     expect(userRepo.findOneBy).toHaveBeenCalledTimes(2);
+    expect(userRepo.findOneBy).toHaveBeenCalledWith({ msuIdNumber: errand.buyerStudentId });
+    expect(userRepo.findOneBy).toHaveBeenCalledWith({ msuIdNumber: errand.runnerStudentId });
     expect(sendNotification).toHaveBeenCalledTimes(2);
     const payloads = sendNotification.mock.calls.map(([, body]) => JSON.parse(String(body)));
-    expect(payloads).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        data: expect.objectContaining({
-          type: 'status',
-          errandId: errand.id,
-          status: ErrandOrderStatus.DELIVERING,
-          url: `/errands/${errand.id}`,
-        }),
-      }),
-    ]));
+    expect(payloads).toHaveLength(2);
+    payloads.forEach((payload) => {
+      expect(payload.data).toEqual(expect.objectContaining({
+        type: 'status',
+        errandId: errand.id,
+        status: ErrandOrderStatus.DELIVERING,
+        url: `/errands/${errand.id}`,
+      }));
+    });
   });
 
   it('sends assignment notifications to the assigned courier with the errand details', async () => {
