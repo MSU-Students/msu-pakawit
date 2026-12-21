@@ -32,6 +32,14 @@ export class DispatchService {
     });
   }
 
+    async findErrandById(id: string): Promise<ErrandOrder> {
+    const errand = await this.orderRepo.findOne({ where: { id } });
+    if (!errand) {
+      throw new NotFoundException(`Errand order ${id} not found`);
+    }
+    return errand;
+  }
+
   async claimErrand(errandId: string, dto: ClaimErrandDto): Promise<ErrandOrder> {
     const errand = await this.orderRepo.findOne({ where: { id: errandId } });
     if (!errand) {
@@ -42,6 +50,7 @@ export class DispatchService {
     }
 
     errand.runnerStudentId = dto.runnerStudentId;
+    errand.collectedCodAmount = dto.collectedCodAmount;
     errand.status = ErrandOrderStatus.ACCEPTED;
     const saved = await this.orderRepo.save(errand);
     await Promise.all([

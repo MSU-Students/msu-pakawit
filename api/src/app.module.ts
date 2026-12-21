@@ -10,6 +10,7 @@ import { GuardrailsModule } from './modules/guardrails/guardrails.module';
 import { UserModule } from './modules/users/user.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { OrdersModule } from './modules/orders/orders.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     UserModule,
     AuthModule,
     NotificationsModule,
+    OrdersModule,
   ],
 })
 export class AppModule {}

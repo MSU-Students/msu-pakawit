@@ -32,6 +32,19 @@ describe('Dexie.js Offline Database & Outbox Queue', () => {
     expect(store?.name).toBe('Campus Corner');
   });
 
+  it('saves and retrieves profile images by local profile ID', async () => {
+    const image = 'data:image/png;base64,cHJvZmlsZQ==';
+
+    await testDb.saveProfileImage(image, 'local-demo-profile');
+
+    await expect(testDb.getProfileImage('local-demo-profile')).resolves.toBe(image);
+    await expect(testDb.getProfileImage('another-local-profile')).resolves.toBeNull();
+
+    await testDb.deleteProfileImage('local-demo-profile');
+
+    await expect(testDb.getProfileImage('local-demo-profile')).resolves.toBeNull();
+  });
+
   it('queues outbox mutation items for offline sync', async () => {
     await testDb.queueSync({
       entityType: 'STORE',
@@ -44,5 +57,19 @@ describe('Dexie.js Offline Database & Outbox Queue', () => {
     expect(pending.length).toBe(1);
     expect(pending[0].entityType).toBe('STORE');
     expect(pending[0].status).toBe('PENDING');
+  });
+
+  it('assigns a stable client order ID when an offline order is queued', async () => {
+    await testDb.queueSync({
+      entityType: 'ERRAND_ORDER',
+      entityId: 'offline-order-1',
+      action: 'CREATE',
+      payload: { totalAmount: 134 },
+    });
+
+    const queued = (await testDb.getPendingSyncItems())[0];
+
+    expect(queued.clientOrderId).toBe('offline-order-1');
+    expect(queued.payload.clientOrderId).toBe('offline-order-1');
   });
 });

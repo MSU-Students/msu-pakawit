@@ -1,15 +1,26 @@
 export type SyncAction = 'CREATE' | 'UPDATE' | 'DELETE';
-export type SyncStatus = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED';
+export type SyncStatus =
+  | 'PENDING'
+  | 'SYNCING'
+  | 'SYNCED'
+  | 'DUPLICATE_SKIPPED'
+  | 'MODIFIED'
+  | 'CONFLICT_REJECTED'
+  | 'FAILED';
 
 export interface SyncQueueItem {
   id?: number;
   entityType: 'STORE' | 'PRODUCT' | 'ERRAND_ORDER' | 'SCHEDULE';
   entityId: string;
+  clientOrderId?: string;
+  serverOrderId?: string;
   action: SyncAction;
   payload: Record<string, any>;
+  proposedPayload?: Record<string, any>;
   status: SyncStatus;
   retryCount: number;
   errorMessage?: string;
+  reasonCode?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -42,6 +53,9 @@ export interface LocalProduct {
 export interface LocalErrandOrder {
   id: string;
   buyerStudentId: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
   runnerStudentId?: string;
   storeId: string;
   items: Array<{ productId: string; name: string; quantity: number; unitPrice: number }>;
@@ -51,6 +65,10 @@ export interface LocalErrandOrder {
   dropZone: string; // e.g. 'Science Complex Hub', 'Kasadpan Hall', 'CNSM Lobby'
   status: 'PENDING' | 'ACCEPTED' | 'PURCHASED' | 'DELIVERING' | 'COMPLETED' | 'CANCELLED';
   otpCode?: string;
+  clientOrderId?: string;
+  serverOrderId?: string;
+  reconciliationStatus?: SyncStatus;
+  reconciliationMessage?: string;
   isSynced: boolean;
   createdAt: number;
   updatedAt: number;

@@ -15,11 +15,12 @@ import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal'
 import { Card } from './modules/shared/Card';
 import { Badge } from './modules/shared/Badge';
 import { Button } from './modules/shared/Button';
+import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
-import type { VirtualStore, ProductItem } from './modules/storefront/types';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
 import { apiClient } from './modules/shared/apiClient';
+import { UserProfile } from './modules/users/UserProfile';
 
 const currentErrandId = (): string | null => {
   const match = window.location.pathname.match(/^\/errands\/([^/]+)\/?$/);
@@ -125,17 +126,46 @@ const mockSchedules: ScheduleBlock[] = [
   },
 ];
 
+const LOCAL_DEMO_PROFILE_ID = 'local-demo-profile';
+
 export const App: React.FC = () => {
   const [detailErrandId, setDetailErrandId] = useState<string | null>(currentErrandId);
   const [activeTab, setActiveTab] = useState(() => currentErrandId() ? 'dispatch' : 'storefront');
   const [catalogStore, setCatalogStore] = useState<VirtualStore>(mockStore);
   const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(mockProducts);
+  const [accessToken, setAccessToken] = useState<string | null>(() =>
+    window.localStorage.getItem('accessToken'),
+  );
+
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
+  const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [profileImageLoadError, setProfileImageLoadError] = useState<string | null>(null);
+  const [reconciliationNotice, setReconciliationNotice] = useState<string | null>(null);
 
   // Live Query Dexie IndexedDB sync queue
-  const pendingSyncQueue = useLiveQuery(() => db.getPendingSyncItems()) || [];
+  const syncQueueItems = useLiveQuery(() => db.syncQueue.toArray()) || [];
+  const pendingSyncQueue = syncQueueItems.filter((item) => item.status === 'PENDING' || item.status === 'FAILED');
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void db.getProfileImage(LOCAL_DEMO_PROFILE_ID)
+      .then((image) => {
+        if (isMounted) setProfileImage(image);
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to load the local demo profile image', error);
+        if (isMounted) {
+          setProfileImageLoadError('Could not load the saved profile image from this browser.');
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Simulated live tasks state
   const [tasks, setTasks] = useState<ErrandTask[]>([
@@ -199,38 +229,28 @@ export const App: React.FC = () => {
     return () => syncEngine.cleanup();
   }, []);
 
-  const refreshPublicCatalog = async (storeId?: string) => {
-    const response = storeId ? await storefrontApi.getStore(storeId) : await storefrontApi.listStores();
-    const store = storeId ? response.data : response.data?.[0];
-    if (!response.success || !store) return;
-    setCatalogStore({
-      ...store,
-      rating: store.rating ?? 0,
-      isOpen: store.isOpen ?? true,
-    });
-    setCatalogProducts((store.products ?? []).map((product) => ({
-      ...product,
-      basePrice: Number(product.basePrice),
-      markupPrice: Number(product.markupPrice),
-    })));
-  };
-
   useEffect(() => {
-    void refreshPublicCatalog();
+    const showReconciliationNotice = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      if (detail?.message) setReconciliationNotice(detail.message);
+    };
+    window.addEventListener('order-reconciliation-notification', showReconciliationNotice);
+    return () => window.removeEventListener('order-reconciliation-notification', showReconciliationNotice);
   }, []);
 
-  const handlePlaceOrder = async (orderData: any) => {
-    const newTaskId = `ERR-${Math.floor(1000 + Math.random() * 9000)}`;
+  const handlePlaceOrder = async (orderData: OrderSubmission) => {
+    const clientOrderId = crypto.randomUUID();
+    const newTaskId = `ERR-${clientOrderId}`;
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: catalogStore.name,
       vendorOrigin: catalogStore.vendorOrigin,
       dropZone: orderData.dropZone,
-      itemCount: orderData.items.length,
+      itemCount: orderData.items.reduce((total, item) => total + item.quantity, 0),
       totalAmount: orderData.totalAmount,
       convenienceFee: orderData.convenienceFee,
       status: 'PENDING',
-      buyerName: 'Current Student User',
+      buyerName: orderData.customerName,
       createdAt: Date.now(),
     };
 
@@ -239,6 +259,11 @@ export const App: React.FC = () => {
       id: newTaskId,
       buyerStudentId: '2023-99999',
       storeId: catalogStore.id,
+      clientOrderId,
+      customerName: orderData.customerName,
+      customerPhone: orderData.customerPhone,
+      deliveryAddress: orderData.deliveryAddress,
+      storeId: mockStore.id,
       items: orderData.items,
       totalProductCost: orderData.totalProductCost,
       convenienceFee: orderData.convenienceFee,
@@ -246,7 +271,7 @@ export const App: React.FC = () => {
       dropZone: orderData.dropZone,
       status: 'PENDING',
       otpCode: '7429',
-      isSynced: !isSimulatedOffline,
+      isSynced: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     });
@@ -255,12 +280,34 @@ export const App: React.FC = () => {
     await db.queueSync({
       entityType: 'ERRAND_ORDER',
       entityId: newTaskId,
+      clientOrderId,
       action: 'CREATE',
-      payload: newTask,
+      payload: {
+        clientOrderId,
+        buyerStudentId: '2023-99999',
+        storeId: orderData.storeId,
+        dropZone: orderData.dropZone,
+        items: orderData.items,
+        totalProductCost: orderData.totalProductCost,
+        convenienceFee: orderData.convenienceFee,
+        totalAmount: orderData.totalAmount,
+      },
     });
 
     setTasks((prev) => [newTask, ...prev]);
     handleTabChange('dispatch');
+  };
+
+  const handleProfileImageSave = async (image: string) => {
+    await db.saveProfileImage(image, LOCAL_DEMO_PROFILE_ID);
+    setProfileImage(image);
+    setProfileImageLoadError(null);
+  };
+
+  const handleProfileImageDelete = async () => {
+    await db.deleteProfileImage(LOCAL_DEMO_PROFILE_ID);
+    setProfileImage(null);
+    setProfileImageLoadError(null);
   };
 
   const handleAcceptTask = (taskId: string) => {
@@ -269,6 +316,7 @@ export const App: React.FC = () => {
     );
   };
 
+  
   const handleUpdateStatus = (taskId: string, newStatus: ErrandTask['status']) => {
     if (newStatus === 'COMPLETED') {
       setActiveOtpModalErrandId(taskId);
@@ -291,12 +339,52 @@ export const App: React.FC = () => {
 
   const handleSyncNow = async () => {
     setIsSyncing(true);
-    await syncEngine.triggerSync();
-    setIsSyncing(false);
+    try {
+      await syncEngine.triggerSync();
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleAcceptModifiedOrder = async (itemId: number) => {
+    const item = await db.syncQueue.get(itemId);
+    if (!item?.proposedPayload) return;
+    await db.transaction('rw', db.syncQueue, db.orders, async () => {
+      await db.syncQueue.update(itemId, {
+        payload: item.proposedPayload!,
+        proposedPayload: undefined,
+        status: 'PENDING',
+        errorMessage: undefined,
+        reasonCode: undefined,
+        updatedAt: Date.now(),
+      });
+      await db.orders.update(item.entityId, {
+        items: item.proposedPayload.items,
+        totalProductCost: item.proposedPayload.totalProductCost,
+        convenienceFee: item.proposedPayload.convenienceFee,
+        totalAmount: item.proposedPayload.totalAmount,
+        reconciliationMessage: 'Updated server price accepted. Waiting to sync.',
+        updatedAt: Date.now(),
+      });
+    });
+    await handleSyncNow();
+  };
+
+  const handleSignOut = () => {
+    window.localStorage.removeItem('accessToken');
+    setAccessToken(null);
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+      {reconciliationNotice && (
+        <div role="alert" className="flex items-center justify-between bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>{reconciliationNotice}</span>
+          <button type="button" onClick={() => setReconciliationNotice(null)} aria-label="Dismiss order update">
+            Dismiss
+          </button>
+        </div>
+      )}
       <Navbar
         isOnline={!isSimulatedOffline}
         activeTab={activeTab}
@@ -312,6 +400,22 @@ export const App: React.FC = () => {
         onToggleSimulatedOffline={() => setIsSimulatedOffline(!isSimulatedOffline)}
         isSimulatedOffline={isSimulatedOffline}
       />
+
+      <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        {accessToken ? (
+          <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-semibold text-slate-900">You are signed in</h2>
+              <p className="text-sm text-slate-600">Your dashboard remains available while signed in or out.</p>
+            </div>
+            <Button variant="outline" onClick={handleSignOut}>
+              Sign out
+            </Button>
+          </Card>
+        ) : (
+          <SignIn onSignedIn={setAccessToken} />
+        )}
+      </section>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* Domain Tab Switcher for Sprint 0 Showcase */}
@@ -357,6 +461,19 @@ export const App: React.FC = () => {
             onClick={() => handleTabChange('notifications')}
           >
             Notifications
+           </Button>
+          <Button
+            variant={activeTab === 'profile' ? 'primary' : 'ghost'}
+            onClick={() => setActiveTab('profile')}
+          >
+            Profile
+          </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'settings' ? 'primary' : 'ghost'}
+            onClick={() => setActiveTab('settings')}
+          >
+            Profile Settings
           </Button>
         </div>
 
@@ -366,14 +483,16 @@ export const App: React.FC = () => {
             isDemo={detailErrandId === DEMO_ERRAND_ID}
             onBack={() => handleTabChange('dispatch')}
           />
-        ) : (
-          <>
+        ) : (null)}
         {activeTab === 'storefront' && (
-          <StoreCatalog
-            store={catalogStore}
+          <div className="space-y-6">
+            <UserProfile key={accessToken ?? 'signed-out'} compact />
+            <StoreCatalog
+             store={catalogStore}
             products={catalogProducts}
             onPlaceOrder={handlePlaceOrder}
-          />
+            />
+          </div>
         )}
 
         {activeTab === 'catalog-management' && (
@@ -396,6 +515,17 @@ export const App: React.FC = () => {
             schedules={mockSchedules}
           />
         )}
+
+        {activeTab === 'profile' && (
+          <ProfileImageSettings
+            image={profileImage}
+            loadError={profileImageLoadError}
+            onSave={handleProfileImageSave}
+            onDelete={handleProfileImageDelete}
+          />
+        )}
+
+        {activeTab === 'settings' && <MerchantProfileSettings />}
 
         {activeTab === 'offline' && (
           <div className="space-y-6">
@@ -420,13 +550,13 @@ export const App: React.FC = () => {
             </div>
 
             <Card>
-              {pendingSyncQueue.length === 0 ? (
+              {syncQueueItems.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-sm">
-                  ✓ All client mutations are currently synchronized with the backend!
+                  No client mutations have been queued.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200">
-                  {pendingSyncQueue.map((item) => (
+                  {syncQueueItems.map((item) => (
                     <div key={item.id} className="py-3 flex items-center justify-between text-xs">
                       <div>
                         <div className="font-semibold text-slate-800 flex items-center gap-2">
@@ -438,20 +568,44 @@ export const App: React.FC = () => {
                         <div className="text-slate-400 text-[11px] mt-0.5 font-mono">
                           Queued: {new Date(item.createdAt).toLocaleTimeString()} | Retries: {item.retryCount}
                         </div>
+                        {item.errorMessage && (
+                          <p role="status" className="mt-1 max-w-xl text-amber-700">
+                            {item.reasonCode ? `${item.reasonCode}: ` : ''}{item.errorMessage}
+                          </p>
+                        )}
+                        {item.status === 'MODIFIED' && item.proposedPayload && item.id !== undefined && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleAcceptModifiedOrder(item.id!)}
+                          >
+                            Accept updated total ({Number(item.proposedPayload.totalAmount).toFixed(2)})
+                          </Button>
+                        )}
                       </div>
-                      <Badge variant={item.status === 'PENDING' ? 'warning' : 'info'} size="sm">
+                      <Badge
+                        variant={
+                          item.status === 'PENDING' ||
+                          item.status === 'FAILED' ||
+                          item.status === 'MODIFIED' ||
+                          item.status === 'CONFLICT_REJECTED'
+                            ? 'warning'
+                            : 'info'
+                        }
+                        size="sm"
+                      >
                         {item.status}
                       </Badge>
                     </div>
                   ))}
                 </div>
               )}
+
             </Card>
           </div>
         )}
-        {activeTab === 'notifications' && <NotificationSettings />}
-          </>
-        )}
+
+        {activeTab === 'profile' && <UserProfile key={accessToken ?? 'signed-out'} />}
       </main>
 
       {/* OTP Modal */}

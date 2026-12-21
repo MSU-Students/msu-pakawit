@@ -1,6 +1,14 @@
 import type { ApiResponse } from './types';
 
-export class ApiClient {
+export interface AuthenticatedApiClient {
+  readonly hasAccessToken: boolean;
+  setAccessToken(token: string | null): void;
+  get<T>(path: string): Promise<ApiResponse<T>>;
+  post<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
+  patch<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
+}
+
+export class ApiClient implements AuthenticatedApiClient {
   private baseUrl: string;
   private accessToken: string | null = null;
 
@@ -19,8 +27,38 @@ export class ApiClient {
     this.baseUrl = baseUrl || envBaseUrl || '/api';
   }
 
-  setAccessToken(token: string | null) {
+  async get<T>(path: string, accessToken?: string): Promise<ApiResponse<T>> {
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+      const data = await response.json();
+      return { success: true, data };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'API request failed' };
+    }
+  }
+  get hasAccessToken(): boolean {
+    return this.accessToken !== null;
+  }
+
+  setAccessToken(token: string | null): void {
     this.accessToken = token;
+  }
+
+  async get<T>(path: string): Promise<ApiResponse<T>> {
+    return this.request<T>(path, 'GET');
+  }
+
+  async post<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(path, 'POST', body);
+  }
+
+  async patch<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(path, 'PATCH', body);
   }
 
   private async request<T>(path: string, method: string, body?: unknown): Promise<ApiResponse<T>> {
@@ -33,31 +71,17 @@ export class ApiClient {
         headers,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      const data = response.status === 204 ? undefined : await response.json().catch(() => undefined);
       if (!response.ok) {
-        const message = data?.message;
-        throw new Error(Array.isArray(message) ? message.join(', ') : message || `HTTP ${response.status}: ${response.statusText}`);
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
+      const data = await response.json();
       return { success: true, data };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'API request failed' };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'API request failed',
+      };
     }
-  }
-
-  async get<T>(path: string): Promise<ApiResponse<T>> {
-    return this.request<T>(path, 'GET');
-  }
-
-  post<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-    return this.request<T>(path, 'POST', body);
-  }
-
-  patch<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-    return this.request<T>(path, 'PATCH', body);
-  }
-
-  delete<T>(path: string, body?: unknown): Promise<ApiResponse<T>> {
-    return this.request<T>(path, 'DELETE', body);
   }
 }
 

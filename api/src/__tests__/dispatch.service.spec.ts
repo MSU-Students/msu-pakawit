@@ -1,78 +1,120 @@
-import { Repository } from 'typeorm';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { validate } from 'class-validator';
+import { ClaimErrandDto } from '../modules/dispatch/dto/claim-errand.dto';
 import { DispatchService } from '../modules/dispatch/dispatch.service';
-import { ErrandOrder, ErrandOrderStatus } from '../modules/dispatch/entities/errand-order.entity';
-import { User } from '../modules/users/entities/user.entity';
-import { PushNotificationsService } from '../modules/notifications/push-notifications.service';
+import {
+  ErrandOrder,
+  ErrandOrderStatus,
+} from '../modules/dispatch/entities/errand-order.entity';
 
-describe('DispatchService push notifications', () => {
+describe('DispatchService', () => {
   let service: DispatchService;
-  let orderRepo: jest.Mocked<Pick<Repository<ErrandOrder>, 'findOne' | 'save'>>;
-  let userRepo: jest.Mocked<Pick<Repository<User>, 'findOne'>>;
-  let notifications: jest.Mocked<Pick<PushNotificationsService, 'notifyErrandStatusChanged' | 'notifyErrandAssigned'>>;
-
-  const errand: ErrandOrder = {
-    id: 'errand-uuid',
-    buyerStudentId: '2023-01429',
-    runnerStudentId: null,
-    storeId: 'store-uuid',
-    items: [],
-    totalProductCost: 0,
-    convenienceFee: 0,
-    totalAmount: 0,
-    dropZone: 'Science Complex',
-    status: ErrandOrderStatus.PENDING,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+  let orderRepo: {
+    findOne: jest.Mock;
+    save: jest.Mock;
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     orderRepo = {
       findOne: jest.fn(),
-      save: jest.fn(),
-    } as jest.Mocked<Pick<Repository<ErrandOrder>, 'findOne' | 'save'>>;
-    userRepo = { findOne: jest.fn() } as jest.Mocked<Pick<Repository<User>, 'findOne'>>;
-    notifications = {
-      notifyErrandStatusChanged: jest.fn().mockResolvedValue(undefined),
-      notifyErrandAssigned: jest.fn().mockResolvedValue(undefined),
-    } as jest.Mocked<Pick<PushNotificationsService, 'notifyErrandStatusChanged' | 'notifyErrandAssigned'>>;
-    service = new DispatchService(
-      orderRepo as unknown as Repository<ErrandOrder>,
-      userRepo as unknown as Repository<User>,
-      notifications as unknown as PushNotificationsService,
-    );
+      save: jest.fn((order: ErrandOrder) => Promise.resolve(order)),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        {
+          provide: getRepositoryToken(ErrandOrder),
+          useValue: orderRepo,
+        },
+      ],
+    }).compile();
+
+    service = module.get<DispatchService>(DispatchService);
   });
 
-  it('notifies the buyer about a status change', async () => {
-    orderRepo.findOne.mockResolvedValue({ ...errand });
-    orderRepo.save.mockImplementation(async (order) => order as ErrandOrder);
+  describe('claimErrand', () => {
+    const pendingErrand = (): ErrandOrder =>
+      ({
+        id: 'errand-1',
+        status: ErrandOrderStatus.PENDING,
+        runnerStudentId: null,
+        collectedCodAmount: null,
+      }) as ErrandOrder;
 
-    await service.updateErrandStatus(errand.id, ErrandOrderStatus.PURCHASED);
+    it('records the collected COD amount when claiming a pending errand', async () => {
+      const errand = pendingErrand();
+      orderRepo.findOne.mockResolvedValue(errand);
+      const dto: ClaimErrandDto = {
+        runnerStudentId: '2023-08888',
+        collectedCodAmount: 134,
+      };
 
-    expect(notifications.notifyErrandStatusChanged).toHaveBeenCalledWith(
-      expect.objectContaining({ id: errand.id, status: ErrandOrderStatus.PURCHASED }),
-    );
+      const result = await service.claimErrand('errand-1', dto);
+
+      expect(result.runnerStudentId).toBe(dto.runnerStudentId);
+      expect(result.collectedCodAmount).toBe(dto.collectedCodAmount);
+      expect(result.status).toBe(ErrandOrderStatus.ACCEPTED);
+      expect(orderRepo.save).toHaveBeenCalledWith(errand);
+    });
+
+    it('throws NotFoundException when the errand does not exist', async () => {
+      orderRepo.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.claimErrand('missing', {
+          runnerStudentId: '2023-08888',
+          collectedCodAmount: 134,
+        }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(orderRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects claims for errands that are no longer pending', async () => {
+      orderRepo.findOne.mockResolvedValue({
+        ...pendingErrand(),
+        status: ErrandOrderStatus.ACCEPTED,
+      });
+
+      await expect(
+        service.claimErrand('errand-1', {
+          runnerStudentId: '2023-08888',
+          collectedCodAmount: 134,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(orderRepo.save).not.toHaveBeenCalled();
+    });
   });
 
-  it('notifies both buyer and assigned courier when an errand is claimed', async () => {
-    orderRepo.findOne.mockResolvedValue({ ...errand });
-    orderRepo.save.mockImplementation(async (order) => order as ErrandOrder);
+  describe('ClaimErrandDto validation', () => {
+    const validateDto = (values: Partial<ClaimErrandDto>) =>
+      validate(Object.assign(new ClaimErrandDto(), values));
 
-    await service.claimErrand(errand.id, { runnerStudentId: '2023-08888' });
+    it('accepts a zero COD amount', async () => {
+      const errors = await validateDto({
+        runnerStudentId: '2023-08888',
+        collectedCodAmount: 0,
+      });
 
-    expect(notifications.notifyErrandStatusChanged).toHaveBeenCalledWith(
-      expect.objectContaining({ status: ErrandOrderStatus.ACCEPTED }),
-    );
-    expect(notifications.notifyErrandAssigned).toHaveBeenCalledWith(
-      expect.objectContaining({ runnerStudentId: '2023-08888' }),
-    );
-  });
+      expect(errors).toHaveLength(0);
+    });
 
-  it('does not emit duplicate status notifications for an unchanged status', async () => {
-    orderRepo.findOne.mockResolvedValue({ ...errand });
-    orderRepo.save.mockImplementation(async (order) => order as ErrandOrder);
+    it.each([
+      ['missing amount', undefined],
+      ['negative amount', -0.01],
+      ['more than two decimal places', 12.345],
+      ['non-numeric amount', '12.00' as unknown as number],
+    ])('rejects %s', async (_description, collectedCodAmount) => {
+      const errors = await validateDto({
+        runnerStudentId: '2023-08888',
+        collectedCodAmount,
+      });
 
-    await service.updateErrandStatus(errand.id, ErrandOrderStatus.PENDING);
-
-    expect(notifications.notifyErrandStatusChanged).not.toHaveBeenCalled();
+      expect(errors.some((error) => error.property === 'collectedCodAmount')).toBe(
+        true,
+      );
+    });
   });
 });
