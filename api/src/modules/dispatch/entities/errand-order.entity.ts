@@ -62,6 +62,15 @@ export class ErrandOrder {
   })
   status: ErrandOrderStatus;
 
+   @Column({ type: 'varchar', nullable: true })
+  cancellationReason: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  cancellationNote: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  cancelledAt: Date | null;
+  
   @CreateDateColumn()
   createdAt: Date;
 
