@@ -12,10 +12,14 @@ import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal'
 import { Card } from './modules/shared/Card';
 import { Badge } from './modules/shared/Badge';
 import { Button } from './modules/shared/Button';
+import { SignIn } from './modules/auth/SignIn';
 import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
+import { UserProfile } from './modules/users/UserProfile';
+import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
+import type { OrderSubmission, ProductItem, VirtualStore } from './modules/storefront/types';
 
 // Mock seed data for Sprint 0 inception showcase
 const mockStore: VirtualStore = {
@@ -298,10 +302,11 @@ export const App: React.FC = () => {
 
   const handleAcceptModifiedOrder = async (itemId: number) => {
     const item = await db.syncQueue.get(itemId);
-    if (!item?.proposedPayload) return;
+    const proposedPayload = item?.proposedPayload;
+    if (!item || !proposedPayload) return;
     await db.transaction('rw', db.syncQueue, db.orders, async () => {
       await db.syncQueue.update(itemId, {
-        payload: item.proposedPayload!,
+        payload: proposedPayload,
         proposedPayload: undefined,
         status: 'PENDING',
         errorMessage: undefined,
@@ -309,10 +314,10 @@ export const App: React.FC = () => {
         updatedAt: Date.now(),
       });
       await db.orders.update(item.entityId, {
-        items: item.proposedPayload.items,
-        totalProductCost: item.proposedPayload.totalProductCost,
-        convenienceFee: item.proposedPayload.convenienceFee,
-        totalAmount: item.proposedPayload.totalAmount,
+        items: proposedPayload.items,
+        totalProductCost: proposedPayload.totalProductCost,
+        convenienceFee: proposedPayload.convenienceFee,
+        totalAmount: proposedPayload.totalAmount,
         reconciliationMessage: 'Updated server price accepted. Waiting to sync.',
         updatedAt: Date.now(),
       });

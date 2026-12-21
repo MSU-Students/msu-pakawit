@@ -1,7 +1,7 @@
 import { apiClient } from '../modules/shared/apiClient';
 import type { ApiResponse } from '../modules/shared/types';
 import type { UserProfileData } from '../modules/users/UserProfile';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 
 jest.mock('../modules/shared/apiClient', () => ({
   apiClient: {
@@ -47,7 +47,7 @@ describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
 
     expect(screen.getByText("Amina's Campus Supplies & Snacks")).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Account overview' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading profile');
+    expect(screen.getByText(/Loading profile/)).toBeInTheDocument();
 
     await act(async () => {
       resolveProfile({

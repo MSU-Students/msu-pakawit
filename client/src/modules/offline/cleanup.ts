@@ -1,6 +1,6 @@
 import type { MSUPakawitDatabase } from './db';
 import { db as defaultDb } from './db';
-import type { LocalAcademicSchedule, LocalErrandOrder, SyncQueueItem } from './types';
+import type { LocalAcademicSchedule, LocalErrandOrder } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WARNING_THRESHOLD = 0.8;
@@ -56,13 +56,15 @@ export async function cleanupLocalStorage(
 
   await database.transaction(
     'rw',
-    database.cartItems,
-    database.syncQueue,
-    database.offlineOrders,
-    database.stores,
-    database.products,
-    database.classSchedules,
-    database.profileImages,
+    [
+      database.cartItems,
+      database.syncQueue,
+      database.offlineOrders,
+      database.stores,
+      database.products,
+      database.classSchedules,
+      database.profileImages,
+    ],
     async () => {
       const [oldCartKeys, oldQueueKeys, oldOrders, oldStores, oldProducts, oldSchedules, oldImages] =
         await Promise.all([
