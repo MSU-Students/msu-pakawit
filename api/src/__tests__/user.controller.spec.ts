@@ -91,7 +91,7 @@ describe('UserController authorization', () => {
 
     const response = await request(app.getHttpServer())
       .get('/users/me')
-      .set('Authorization', '******')
+      .set('Authorization', 'Bearer signed-token')
       .expect(200);
 
     expect(response.body).toMatchObject({
@@ -110,7 +110,7 @@ describe('UserController authorization', () => {
 
     const response = await request(app.getHttpServer())
       .get('/users/me')
-      .set('Authorization', '******')
+      .set('Authorization', 'Bearer signed-token')
       .expect(200);
 
     expect(response.body.phone).toBeNull();
