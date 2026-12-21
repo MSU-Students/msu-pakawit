@@ -405,10 +405,10 @@ export const App: React.FC = () => {
           </Button>
           <Button
             size="sm"
-            variant={activeTab === 'merchant-profile' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('merchant-profile')}
+            variant={activeTab === 'settings' ? 'primary' : 'ghost'}
+            onClick={() => setActiveTab('settings')}
           >
-            Merchant Profile
+            Profile Settings
           </Button>
           {isAdmin && (
             <Button
@@ -458,7 +458,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'merchant-profile' && <MerchantProfileSettings />}
+        {activeTab === 'settings' && <MerchantProfileSettings />}
 
         {activeTab === 'user-management' && isAdmin && (
           <ProfileSettings

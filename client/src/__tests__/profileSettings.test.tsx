@@ -67,6 +67,7 @@ describe('ProfileSettings', () => {
 
     await signIn();
     expect(screen.getByTestId('profile-role')).toHaveTextContent('ADMIN');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('User account'), {
       target: { value: 'student-user' },

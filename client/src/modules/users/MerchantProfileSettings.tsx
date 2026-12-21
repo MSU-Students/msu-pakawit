@@ -345,10 +345,10 @@ export const MerchantProfileSettings: React.FC = () => {
     }`;
 
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-6" aria-labelledby="merchant-settings-title">
+    <section className="mx-auto w-full max-w-7xl space-y-6" aria-labelledby="settings-title">
       <header>
-        <h1 id="merchant-settings-title" className="text-2xl font-bold text-slate-900">
-          Merchant Profile Settings
+        <h1 id="settings-title" className="text-2xl font-bold text-slate-900">
+          Profile Settings
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Manage your student seller details and public Pakawit shop profile.

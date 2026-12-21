@@ -136,17 +136,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     setIsSaving(false);
   };
 
-  const handleLogout = () => {
-    client.setAccessToken(null);
-    setProfile(null);
-    setUsers([]);
-    setIsForbidden(false);
-    setSelectedUserId('');
-    setNotice('');
-    setError('');
-    onSignOut?.();
-  };
-
   return (
     <section className="mx-auto max-w-3xl space-y-5" aria-labelledby="user-management-title">
       <div>
@@ -174,7 +163,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                   Role: <span data-testid="profile-role" className="font-semibold text-msu-maroon">{profile.role}</span>
                 </p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={handleLogout}>Sign out</Button>
             </div>
           </Card>
 
