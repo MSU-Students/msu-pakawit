@@ -25,7 +25,7 @@ import type { OrderSubmission, ProductItem, VirtualStore } from './modules/store
 const mockStore: VirtualStore = {
   id: 'store-commercial-center-01',
   name: 'Amina\'s Campus Supplies & Snacks',
-  hostName: 'Amina Radiamoda',
+  hostName: 'Nor-Asiah Ampuan',
   hostStudentId: '2023-01429',
   vendorOrigin: 'Commercial Center (Off-Campus)',
   defaultConvenienceFee: 35.0,
