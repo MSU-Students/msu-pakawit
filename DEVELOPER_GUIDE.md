@@ -156,11 +156,30 @@ docker compose up --build
 
 ### 5.1 Client-Side Dexie.js Schema
 Located at `client/src/modules/offline/db.ts`:
-1. `stores`: Local cache of active campus storefronts.
-2. `products`: Local cache of store products with base and marked-up prices.
-3. `orders`: Local store of user orders and runner tasks.
-4. `academicSchedules`: Cached class schedules for client-side instant guardrail checks.
-5. `syncQueue`: Client-side transactional mutation journal (Outbox queue).
+1. `stores` and `products`: Catalog cache, including virtual inventory, physical vendor information, and base/marked-up prices.
+2. `cartItems`: Local cart state and price snapshots for offline COD calculations.
+3. `offlineOrders` and `syncQueue`: Local order records and the idempotent outbox; legacy `orders` access is retained as an API alias.
+4. `userProfile` and `classSchedules`: Minimal role metadata and cached academic guardrail blocks; legacy `academicSchedules` access is retained as an API alias.
+5. `syncMetadata`: Last-sync checkpoints and local schema version state.
+
+| Table | Primary key | Main access paths / relationship |
+|---|---|---|
+| `stores` | Server-issued UUID/string ID | `hostStudentId`, vendor identity, and freshness; stores represent virtual storefronts, with physical vendor identity kept as metadata. |
+| `products` | Server-issued UUID/string ID | `storeId` and `[storeId+category]`; many products belong to one store. Missing/zero stock does not imply an unavailable virtual listing. |
+| `cartItems` | Client-generated UUID | `[storeId+productId]` and unique `[userId+storeId+productId]`; each row links one user, store, and product and snapshots COD prices. |
+| `offlineOrders` | Client-generated UUID | Store, buyer/time, delivery zone, and sync state; one order may have outbox work in `syncQueue`. |
+| `syncQueue` | Auto-increment local sequence | Unique idempotency key and `[status+createdAt]` for ordered retry batches; local sequence is not an API identity. |
+| `userProfile` | User ID | One minimal cached role/profile per user. |
+| `classSchedules` | Schedule UUID | `[studentId+dayOfWeek]` for offline guardrail lookups. |
+| `syncMetadata` | Metadata key | Full/delta sync checkpoints and schema version marker. |
+
+Use stable UUID/string IDs for records that must be created offline and reconciled with the server; do not rely on an auto-incremented IndexedDB key as an order or idempotency identity. The queue's auto-increment key is only a compact local ordering key. Compound indexes follow the app's local query patterns and keep catalog/category, status/time, and student/day lookups bounded without a network round trip.
+
+Schema evolution is versioned: preserve historical Dexie version declarations and add a new version with an explicit `.upgrade()` when moving data between stores or changing record shape. Current version 4 migrates the former `orders` and `academicSchedules` stores to `offlineOrders` and `classSchedules`, and adds idempotency and sync metadata. Keep legacy table aliases until consumers are migrated.
+
+IndexedDB index keys must be valid key types (strings, numbers, dates, binary values, or arrays of these); do not index boolean fields such as `isActive` or `isAvailable`.
+
+See [`client/src/modules/offline/STORAGE_CLEANUP.md`](client/src/modules/offline/STORAGE_CLEANUP.md) for per-table retention, protected records, quota thresholds, and cleanup triggers. Cleanup runs via `cleanupLocalStorage()` and must never evict pending/failed work, active carts, or active schedules.
 
 ### 5.2 Outbox Sync Lifecycle
 ```

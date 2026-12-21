@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './modules/offline/db';
+import { cleanupLocalStorage } from './modules/offline/cleanup';
 import { syncEngine } from './modules/offline/syncEngine';
 import { Navbar } from './modules/shared/Navbar';
 import { OfflineBanner } from './modules/shared/OfflineBanner';
@@ -119,6 +120,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
 
+    void cleanupLocalStorage()
+      .then((report) => {
+        if (report.level !== 'normal') {
+          console.warn(`Local storage cleanup ran at ${report.level} quota level.`, report);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to clean up local storage on startup', error);
+      });
+
     void db.getProfileImage(LOCAL_DEMO_PROFILE_ID)
       .then((image) => {
         if (isMounted) setProfileImage(image);
@@ -183,6 +194,7 @@ export const App: React.FC = () => {
   const handlePlaceOrder = async (orderData: OrderSubmission) => {
     const clientOrderId = crypto.randomUUID();
     const newTaskId = `ERR-${clientOrderId}`;
+    const createdAt = Date.now();
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: mockStore.name,
@@ -193,14 +205,14 @@ export const App: React.FC = () => {
       convenienceFee: orderData.convenienceFee,
       status: 'PENDING',
       buyerName: orderData.customerName,
-      createdAt: Date.now(),
+      createdAt,
     };
 
-    // Save to Dexie IndexedDB
-    await db.orders.put({
+    await db.createOfflineOrder({
       id: newTaskId,
       buyerStudentId: '2023-99999',
       clientOrderId,
+      idempotencyKey: clientOrderId,
       customerName: orderData.customerName,
       customerPhone: orderData.customerPhone,
       deliveryAddress: orderData.deliveryAddress,
@@ -213,15 +225,13 @@ export const App: React.FC = () => {
       status: 'PENDING',
       otpCode: '7429',
       isSynced: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-
-    // Queue in Dexie outbox
-    await db.queueSync({
+      createdAt,
+      updatedAt: createdAt,
+    }, {
       entityType: 'ERRAND_ORDER',
       entityId: newTaskId,
       clientOrderId,
+      idempotencyKey: clientOrderId,
       action: 'CREATE',
       payload: {
         clientOrderId,

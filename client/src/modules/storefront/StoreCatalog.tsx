@@ -53,11 +53,13 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
     if (!isOnline || products.length === 0) return;
 
     const cacheProducts = async () => {
+      const lastSyncedAt = Date.now();
       await db.products.bulkPut(
         products.map((product) => ({
           ...product,
           isSynced: true,
-          updatedAt: Date.now(),
+          lastSyncedAt,
+          updatedAt: lastSyncedAt,
         }))
       );
     };
