@@ -14,12 +14,14 @@ describe('DispatchService', () => {
   let orderRepo: {
     findOne: jest.Mock;
     save: jest.Mock;
+    update: jest.Mock;
   };
 
   beforeEach(async () => {
     orderRepo = {
       findOne: jest.fn(),
       save: jest.fn((order: ErrandOrder) => Promise.resolve(order)),
+      update: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -47,6 +49,10 @@ describe('DispatchService', () => {
     it('records the collected COD amount when claiming a pending errand', async () => {
       const errand = pendingErrand();
       orderRepo.findOne.mockResolvedValue(errand);
+       orderRepo.update.mockImplementation((_where, changes) => {
+        Object.assign(errand, changes);
+        return Promise.resolve({ affected: 1 });
+      });
       const dto: ClaimErrandDto = {
         runnerStudentId: '2023-08888',
         collectedCodAmount: 134,
@@ -57,7 +63,10 @@ describe('DispatchService', () => {
       expect(result.runnerStudentId).toBe(dto.runnerStudentId);
       expect(result.collectedCodAmount).toBe(dto.collectedCodAmount);
       expect(result.status).toBe(ErrandOrderStatus.ACCEPTED);
-      expect(orderRepo.save).toHaveBeenCalledWith(errand);
+      expect(orderRepo.update).toHaveBeenCalledWith(
+        { id: 'errand-1', status: ErrandOrderStatus.PENDING },
+        expect.objectContaining({ status: ErrandOrderStatus.ACCEPTED }),
+      );
     });
 
     it('throws NotFoundException when the errand does not exist', async () => {
@@ -69,7 +78,7 @@ describe('DispatchService', () => {
           collectedCodAmount: 134,
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(orderRepo.update).not.toHaveBeenCalled();
     });
 
     it('rejects claims for errands that are no longer pending', async () => {
@@ -84,7 +93,7 @@ describe('DispatchService', () => {
           collectedCodAmount: 134,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(orderRepo.update).not.toHaveBeenCalled();
     });
   });
 
