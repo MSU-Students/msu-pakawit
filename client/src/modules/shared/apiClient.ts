@@ -13,6 +13,11 @@ export class ApiClient implements AuthenticatedApiClient {
   private accessToken: string | null = null;
 
   constructor(baseUrl?: string) {
+    try {
+      this.accessToken = sessionStorage.getItem('pakawitAccessToken');
+    } catch {
+      this.accessToken = null;
+    }
     let envBaseUrl = '';
     try {
       envBaseUrl = (import.meta as any).env?.VITE_API_BASE_URL || '';

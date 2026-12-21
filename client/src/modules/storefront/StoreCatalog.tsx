@@ -182,6 +182,16 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
             </span>
           </div>
 
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <label className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input aria-label="Search products" className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm" placeholder="Search products" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            <select aria-label="Filter by category" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            </select>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {catalogProducts.map((product) => (
               <ProductCard
@@ -190,6 +200,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                 onAddToCart={addItem}
               />
             ))}
+            {visibleProducts.length === 0 && <p className="col-span-full rounded-lg border border-dashed border-slate-300 py-10 text-center text-sm text-slate-500">No products match your search.</p>}
           </div>
         </div>
 

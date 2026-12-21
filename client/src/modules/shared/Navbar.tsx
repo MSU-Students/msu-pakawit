@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShoppingBag, Navigation, Clock, ShieldCheck, UserRound, Wifi, WifiOff } from 'lucide-react';
+import { ShoppingBag, Navigation, Clock, ShieldCheck, Wifi, WifiOff, PackagePlus, Bell, UserRound } from 'lucide-react';
 import { Badge } from './Badge';
 
 export interface NavbarProps {
@@ -17,9 +17,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const navItems = [
     { id: 'storefront', label: 'Storefront', icon: ShoppingBag },
+    { id: 'catalog-management', label: 'Manage Catalog', icon: PackagePlus },
     { id: 'dispatch', label: 'Errand Dispatch', icon: Navigation },
     { id: 'guardrails', label: 'Time-Lock & OTP', icon: ShieldCheck },
     { id: 'offline', label: 'Offline Sync', icon: Clock },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'profile', label: 'Profile', icon: UserRound },
     { id: 'settings', label: 'Profile Settings', icon: UserRound },
   ];

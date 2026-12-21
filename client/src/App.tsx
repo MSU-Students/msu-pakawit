@@ -5,7 +5,11 @@ import { syncEngine } from './modules/offline/syncEngine';
 import { Navbar } from './modules/shared/Navbar';
 import { OfflineBanner } from './modules/shared/OfflineBanner';
 import { StoreCatalog } from './modules/storefront/StoreCatalog';
+import { ProductManagement } from './modules/storefront/ProductManagement';
+import { storefrontApi } from './modules/storefront/storefrontApi';
 import { ErrandFeed } from './modules/dispatch/ErrandFeed';
+import { DEMO_ERRAND_ID, ErrandDetails } from './modules/dispatch/ErrandDetails';
+import { NotificationSettings } from './modules/notifications/NotificationSettings';
 import { AcademicScheduleGuard } from './modules/guardrails/AcademicScheduleGuard';
 import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal';
 import { Card } from './modules/shared/Card';
@@ -15,6 +19,18 @@ import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
+import { apiClient } from './modules/shared/apiClient';
+import { UserProfile } from './modules/users/UserProfile';
+
+const currentErrandId = (): string | null => {
+  const match = window.location.pathname.match(/^\/errands\/([^/]+)\/?$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+};
 
 // Mock seed data for Sprint 0 inception showcase
 const mockStore: VirtualStore = {
@@ -34,37 +50,49 @@ const mockProducts: ProductItem[] = [
     id: 'prod-yellow-pad',
     storeId: 'store-commercial-center-01',
     name: 'Yellow Pad Paper (80 leaves)',
+    description: '',
+    imageUrls: [],
     category: 'School Supplies',
     basePrice: 45.0,
     markupPrice: 49.5,
     isAvailable: true,
+    isActive: true,
   },
   {
     id: 'prod-pilot-g2',
     storeId: 'store-commercial-center-01',
     name: 'Pilot G2 Gel Pen 0.5 Black',
+    description: '',
+    imageUrls: [],
     category: 'School Supplies',
     basePrice: 65.0,
     markupPrice: 71.5,
     isAvailable: true,
+    isActive: true,
   },
   {
     id: 'prod-pater-chicken',
     storeId: 'store-commercial-center-01',
     name: 'Traditional Chicken Pater (Spicy Palapa)',
+    description: '',
+    imageUrls: [],
     category: 'Campus Food',
     basePrice: 50.0,
     markupPrice: 55.0,
     isAvailable: true,
+    isActive: true,
   },
   {
     id: 'prod-usb-otg',
     storeId: 'store-commercial-center-01',
     name: 'USB Type-C OTG Flash Drive 32GB',
+    description: '',
+    imageUrls: [],
     category: 'Electronics',
     basePrice: 220.0,
     markupPrice: 242.0,
     isAvailable: true,
+    isActive: true,
   },
 ];
 
@@ -101,10 +129,14 @@ const mockSchedules: ScheduleBlock[] = [
 const LOCAL_DEMO_PROFILE_ID = 'local-demo-profile';
 
 export const App: React.FC = () => {
+  const [detailErrandId, setDetailErrandId] = useState<string | null>(currentErrandId);
+  const [activeTab, setActiveTab] = useState(() => currentErrandId() ? 'dispatch' : 'storefront');
+  const [catalogStore, setCatalogStore] = useState<VirtualStore>(mockStore);
+  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(mockProducts);
   const [accessToken, setAccessToken] = useState<string | null>(() =>
     window.localStorage.getItem('accessToken'),
   );
-  const [activeTab, setActiveTab] = useState('storefront');
+
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
@@ -167,6 +199,32 @@ export const App: React.FC = () => {
   const isLocked = isCourierLockedBySchedule(mockSchedules).isLocked;
 
   useEffect(() => {
+    try {
+      apiClient.setAccessToken(sessionStorage.getItem('pakawitAccessToken'));
+    } catch {
+      apiClient.setAccessToken(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const errandId = currentErrandId();
+      setDetailErrandId(errandId);
+      if (errandId) setActiveTab('dispatch');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleTabChange = (tab: string) => {
+    if (detailErrandId) {
+      window.history.pushState({}, '', '/');
+      setDetailErrandId(null);
+    }
+    setActiveTab(tab);
+  };
+
+  useEffect(() => {
     syncEngine.initAutoSync();
     return () => syncEngine.cleanup();
   }, []);
@@ -185,8 +243,8 @@ export const App: React.FC = () => {
     const newTaskId = `ERR-${clientOrderId}`;
     const newTask: ErrandTask = {
       id: newTaskId,
-      storeName: mockStore.name,
-      vendorOrigin: mockStore.vendorOrigin,
+      storeName: catalogStore.name,
+      vendorOrigin: catalogStore.vendorOrigin,
       dropZone: orderData.dropZone,
       itemCount: orderData.items.reduce((total, item) => total + item.quantity, 0),
       totalAmount: orderData.totalAmount,
@@ -200,6 +258,7 @@ export const App: React.FC = () => {
     await db.orders.put({
       id: newTaskId,
       buyerStudentId: '2023-99999',
+      storeId: catalogStore.id,
       clientOrderId,
       customerName: orderData.customerName,
       customerPhone: orderData.customerPhone,
@@ -236,7 +295,7 @@ export const App: React.FC = () => {
     });
 
     setTasks((prev) => [newTask, ...prev]);
-    setActiveTab('dispatch');
+    handleTabChange('dispatch');
   };
 
   const handleProfileImageSave = async (image: string) => {
@@ -257,6 +316,7 @@ export const App: React.FC = () => {
     );
   };
 
+  
   const handleUpdateStatus = (taskId: string, newStatus: ErrandTask['status']) => {
     if (newStatus === 'COMPLETED') {
       setActiveOtpModalErrandId(taskId);
@@ -328,7 +388,7 @@ export const App: React.FC = () => {
       <Navbar
         isOnline={!isSimulatedOffline}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={handleTabChange}
         pendingSyncCount={pendingSyncQueue.length}
       />
 
@@ -363,33 +423,46 @@ export const App: React.FC = () => {
           <Button
             size="sm"
             variant={activeTab === 'storefront' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('storefront')}
+            onClick={() => handleTabChange('storefront')}
           >
             Storefront
           </Button>
           <Button
             size="sm"
+            variant={activeTab === 'catalog-management' ? 'primary' : 'ghost'}
+            onClick={() => handleTabChange('catalog-management')}
+          >
+            Manage Catalog
+          </Button>
+          <Button
+            size="sm"
             variant={activeTab === 'dispatch' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('dispatch')}
+            onClick={() => handleTabChange('dispatch')}
           >
             Dispatch
           </Button>
           <Button
             size="sm"
             variant={activeTab === 'guardrails' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('guardrails')}
+            onClick={() => handleTabChange('guardrails')}
           >
             Guardrails
           </Button>
           <Button
             size="sm"
             variant={activeTab === 'offline' ? 'primary' : 'ghost'}
-            onClick={() => setActiveTab('offline')}
+            onClick={() => handleTabChange('offline')}
           >
             Sync Outbox
           </Button>
           <Button
             size="sm"
+            variant={activeTab === 'notifications' ? 'primary' : 'ghost'}
+            onClick={() => handleTabChange('notifications')}
+          >
+            Notifications
+           </Button>
+          <Button
             variant={activeTab === 'profile' ? 'primary' : 'ghost'}
             onClick={() => setActiveTab('profile')}
           >
@@ -404,15 +477,26 @@ export const App: React.FC = () => {
           </Button>
         </div>
 
+        {detailErrandId ? (
+          <ErrandDetails
+            errandId={detailErrandId}
+            isDemo={detailErrandId === DEMO_ERRAND_ID}
+            onBack={() => handleTabChange('dispatch')}
+          />
+        ) : (null)}
         {activeTab === 'storefront' && (
           <div className="space-y-6">
             <UserProfile key={accessToken ?? 'signed-out'} compact />
             <StoreCatalog
-              store={mockStore}
-              products={mockProducts}
-              onPlaceOrder={handlePlaceOrder}
+             store={catalogStore}
+            products={catalogProducts}
+            onPlaceOrder={handlePlaceOrder}
             />
           </div>
+        )}
+
+        {activeTab === 'catalog-management' && (
+          <ProductManagement onCatalogChanged={(storeId) => { void refreshPublicCatalog(storeId); }} />
         )}
 
         {activeTab === 'dispatch' && (
