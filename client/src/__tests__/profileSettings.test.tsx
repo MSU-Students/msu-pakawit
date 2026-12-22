@@ -11,7 +11,7 @@ jest.mock('../modules/shared/apiClient', () => ({
   },
 }));
 
-import { ProfileSettings } from '../modules/users/ProfileSettings';
+import { ProfileSettings } from '../modules/users/UserManagement';
 
 const adminProfile = {
   id: 'admin-user',

@@ -16,7 +16,7 @@ import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidato
 import { UserProfile } from './modules/users/UserProfile';
 import type { UserProfileData } from './modules/users/UserProfile';
 import { SignIn } from './modules/auth/SignIn';
-import { ProfileSettings } from './modules/users/ProfileSettings';
+import { ProfileSettings } from './modules/users/UserManagement';
 import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
 import { apiClient } from './modules/shared/apiClient';
 import type { VirtualStore, ProductItem } from './modules/storefront/types';
