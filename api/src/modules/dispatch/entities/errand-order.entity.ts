@@ -1,68 +1,66 @@
-import {
-  Entity,
+import { 
+  Entity, 
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+  UpdateDateColumn
+} from 'typeorm'
 
-export enum ErrandOrderStatus {
-  PENDING = 'PENDING',
+
+export enum ErrandOrderStatus{
+  PENDING = 'PENDING', 
   ACCEPTED = 'ACCEPTED',
   PURCHASED = 'PURCHASED',
   DELIVERING = 'DELIVERING',
   COMPLETED = 'COMPLETED',
-  CANCELLED = 'CANCELLED',
+  CANCELLED = 'CANCELLED'
 }
 
-@Entity('errand_orders')
-export class ErrandOrder {
+@Entity('errand_order')
+export class ErrandOrder{
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id: string
 
   @Column()
-  buyerStudentId: string;
-
-  @Column({ nullable: true })
+    buyerStudentId: string
+  
+  @Column({nullable: true})
   runnerStudentId: string;
 
   @Column()
-  storeId: string;
+  storedId: string;
 
-  @Column('jsonb', { default: [] })
-  items: Array<{ productId: string; name: string; quantity: number; unitPrice: number }>;
+  @Column('jsonb' , {default: []})
+  items: Array<{productId: string ; name: string ; quantity: number ; unitPrice: number}>
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
-  totalProductCost: number;
+  @Column({type: 'decimal' , precision: 10 , scale: 2})
+    totalProductCost: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
-  convenienceFee: number;
+  @Column({type: 'decimal' , precision: 10 , scale: 2})
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
-  totalAmount: number;
+    convenience: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
-  collectedCodAmount: number | null;
+  @Column({type: 'decimal' , precision: 10 , scale: 2})
+    totalAmount: number;
+
+  @Column({type: 'decimal' , precision: 10 , scale: 2 , nullable: true})
+    collectedCodAmount: number | null;
 
   @Column()
-  dropZone: string;
+    dropZone: string
 
-  @Column({
-    type: 'enum',
-    enum: ErrandOrderStatus,
-    default: ErrandOrderStatus.PENDING,
-  })
-  status: ErrandOrderStatus;
+  @Column({ type: 'enum' , enum: ErrandOrderStatus , default: ErrandOrderStatus.PENDING})
+    status: ErrandOrderStatus;
 
-  @Column({ type: 'uuid', nullable: true })
-  handoffOtpLogId: string | null;
+  @Column({type: 'uuid' , nullable:true})
+    handoffOtpLogId: string | null;
 
-  @Column({ type: 'timestamp', nullable: true })
-  completedAt: Date | null;
+  @Column({type: 'timestamp' , nullable: true})
+    completedAt: Date | null;
 
   @CreateDateColumn()
-  createdAt: Date;
+    createdAt: Date;
 
   @UpdateDateColumn()
-  updatedAt: Date;
+    updateAt: Date;
 }

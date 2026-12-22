@@ -8,6 +8,7 @@ import { Roles } from '../users/roles.decorator';
 import { User, UserRole } from '../users/entities/user.entity';
 import { VerifyOtpDto } from '../guardrails/dto/verify-otp.dto';
 import { UpdateErrandStatusDto } from './dto/update-errand-status.dto';
+import {ClaimErrandDto} from './dto/claim-errand.dto';
 
 @ApiTags('Dispatch & Courier Logistics (Team 2)')
 @ApiBearerAuth()
@@ -31,10 +32,8 @@ export class DispatchController {
 
   @Patch(':id/claim')
   @ApiOperation({ summary: 'Courier claims an open errand order' })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.COURIER)
-  claimErrand(@Param('id') id: string, @Req() request: { currentUser: User }) {
-    return this.dispatchService.claimErrand(id, request.currentUser);
+  claimErrand(@Param('id') id: string, @Body() dto: ClaimErrandDto, @Req() request: { currentUser: User }) {
+    return this.dispatchService.claimErrand(id, request.currentUser, dto);
   }
 
   @Patch(':id/status')
