@@ -4,6 +4,7 @@ import { db } from './modules/offline/db';
 import { syncEngine } from './modules/offline/syncEngine';
 import { Navbar } from './modules/shared/Navbar';
 import { OfflineBanner } from './modules/shared/OfflineBanner';
+import { SignIn } from './modules/auth/SignIn';
 import { StoreCatalog } from './modules/storefront/StoreCatalog';
 import { ErrandFeed } from './modules/dispatch/ErrandFeed';
 import { AcademicScheduleGuard } from './modules/guardrails/AcademicScheduleGuard';
@@ -12,7 +13,10 @@ import { Card } from './modules/shared/Card';
 import { Badge } from './modules/shared/Badge';
 import { Button } from './modules/shared/Button';
 import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
+import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
+import { UserProfile } from './modules/users/UserProfile';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
+import { apiClient } from './modules/shared/apiClient';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
 
@@ -108,6 +112,9 @@ export const App: React.FC = () => {
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
+  const [claimingTaskId, setClaimingTaskId] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<{ taskId: string; message: string } | null>(null);
+  const [claimSuccess, setClaimSuccess] = useState<{ taskId: string; message: string } | null>(null);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [profileImageLoadError, setProfileImageLoadError] = useState<string | null>(null);
   const [reconciliationNotice, setReconciliationNotice] = useState<string | null>(null);
@@ -115,6 +122,10 @@ export const App: React.FC = () => {
   // Live Query Dexie IndexedDB sync queue
   const syncQueueItems = useLiveQuery(() => db.syncQueue.toArray()) || [];
   const pendingSyncQueue = syncQueueItems.filter((item) => item.status === 'PENDING' || item.status === 'FAILED');
+
+  useEffect(() => {
+    apiClient.setAccessToken(accessToken);
+  }, [accessToken]);
 
   useEffect(() => {
     let isMounted = true;
@@ -251,10 +262,32 @@ export const App: React.FC = () => {
     setProfileImageLoadError(null);
   };
 
-  const handleAcceptTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, status: 'ACCEPTED', runnerName: 'Me (Courier)' } : t))
-    );
+  const handleAcceptTask = async (taskId: string, collectedCodAmount: number) => {
+    setClaimingTaskId(taskId);
+    setClaimError(null);
+    setClaimSuccess(null);
+
+    try {
+      const response = await apiClient.patch(`/errands/${encodeURIComponent(taskId)}/claim`, {
+        collectedCodAmount,
+      });
+      if (!response.success) {
+        setClaimError({ taskId, message: response.error || 'Unable to claim this errand. Please try again.' });
+        return;
+      }
+
+      setTasks((prev) =>
+        prev.map((task) => task.id === taskId ? { ...task, status: 'ACCEPTED', runnerName: 'Me (Courier)' } : task),
+      );
+      setClaimSuccess({ taskId, message: response.message || 'Errand claimed successfully.' });
+    } catch (error) {
+      setClaimError({
+        taskId,
+        message: error instanceof Error ? error.message : 'Unable to claim this errand. Please try again.',
+      });
+    } finally {
+      setClaimingTaskId(null);
+    }
   };
 
   const handleUpdateStatus = (taskId: string, newStatus: ErrandTask['status']) => {
@@ -420,6 +453,9 @@ export const App: React.FC = () => {
             tasks={tasks}
             isLockedBySchedule={isLocked}
             onAcceptTask={handleAcceptTask}
+            claimingTaskId={claimingTaskId}
+            claimError={claimError}
+            claimSuccess={claimSuccess}
             onUpdateStatus={handleUpdateStatus}
           />
         )}
