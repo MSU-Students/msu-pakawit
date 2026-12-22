@@ -13,17 +13,38 @@ jest.mock('../modules/shared/apiClient', () => ({
   },
 }));
 
+jest.mock('../modules/storefront/StoreCatalog', () => ({
+  StoreCatalog: ({ store }: { store: { name: string } }) => {
+    const React = require('react');
+    return React.createElement(
+      React.Fragment,
+      null,
+      React.createElement('span', null, store.name),
+    );
+  },
+}));
+
 import App from '../App';
 import { db } from '../modules/offline/db';
 
-jest.mock('../modules/shared/apiClient', () => ({
-  apiClient: { get: jest.fn(), post: jest.fn() },
-}));
-
 describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
+  beforeEach(() => {
+    window.localStorage.setItem('accessToken', 'app-test-token');
+    jest.mocked(apiClient.get).mockResolvedValue({
+      success: true,
+      data: {
+        id: 'test-user',
+        fullName: 'Test User',
+        email: 'test@example.com',
+        role: 'STUDENT',
+      },
+    });
+  });
+
   afterEach(async () => {
     window.localStorage.clear();
     jest.restoreAllMocks();
+    jest.clearAllMocks();
     await db.profileImages.delete('local-demo-profile');
   });
 
@@ -69,5 +90,57 @@ describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
     expect(screen.getByText('+63 912 345 6789')).toBeInTheDocument();
     expect(screen.getByText('amina.personal@example.com')).toBeInTheDocument();
     expect(profileRequest).toHaveBeenCalledWith('/users/me', 'dashboard-test-token');
+  });
+
+  it('validates collected COD and claims the errand with the amount', async () => {
+    let resolveClaim!: (response: ApiResponse) => void;
+    const claimRequest = jest.spyOn(apiClient, 'patch').mockReturnValue(
+      new Promise<ApiResponse>((resolve) => {
+        resolveClaim = resolve;
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dispatch' }));
+
+    const amountInput = screen.getByLabelText('Collected COD amount');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept Errand' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Collected COD amount is required.');
+
+    fireEvent.change(amountInput, { target: { value: '-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept Errand' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('non-negative amount');
+
+    fireEvent.change(amountInput, { target: { value: '12.345' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept Errand' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('two decimal places');
+    expect(claimRequest).not.toHaveBeenCalled();
+
+    fireEvent.change(amountInput, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept Errand' }));
+
+    expect(apiClient.setAccessToken).toHaveBeenCalledWith('app-test-token');
+    expect(claimRequest).toHaveBeenCalledWith('/errands/ERR-1001/claim', { collectedCodAmount: 0 });
+    expect(screen.getByRole('button', { name: /Claiming/ })).toBeDisabled();
+
+    await act(async () => {
+      resolveClaim({ success: true, message: 'Claim recorded.' });
+    });
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Claim recorded.');
+    expect(screen.getByRole('button', { name: 'Mark Purchased' })).toBeInTheDocument();
+  });
+
+  it('keeps the errand pending and shows the API error when claiming fails', async () => {
+    const claimRequest = jest.spyOn(apiClient, 'patch').mockResolvedValue({ success: false, error: 'Claim rejected.' });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dispatch' }));
+    fireEvent.change(screen.getByLabelText('Collected COD amount'), { target: { value: '25.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept Errand' }));
+
+    expect(claimRequest).toHaveBeenCalledWith('/errands/ERR-1001/claim', { collectedCodAmount: 25.5 });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Claim rejected.');
+    expect(screen.getByRole('button', { name: 'Accept Errand' })).toBeInTheDocument();
   });
 });

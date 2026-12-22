@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Navigation, MapPin, DollarSign, Package, CheckCircle2 } from 'lucide-react';
 import { Card } from '../shared/Card';
 import { Button } from '../shared/Button';
@@ -8,7 +8,10 @@ import type { ErrandTask } from './types';
 export interface ErrandFeedProps {
   tasks: ErrandTask[];
   isLockedBySchedule: boolean;
-  onAcceptTask?: (taskId: string) => void;
+  onAcceptTask?: (taskId: string, collectedCodAmount: number) => void | Promise<void>;
+  claimingTaskId?: string | null;
+  claimError?: { taskId: string; message: string } | null;
+  claimSuccess?: { taskId: string; message: string } | null;
   onUpdateStatus?: (taskId: string, newStatus: ErrandTask['status']) => void;
 }
 
@@ -16,8 +19,34 @@ export const ErrandFeed: React.FC<ErrandFeedProps> = ({
   tasks,
   isLockedBySchedule,
   onAcceptTask,
+  claimingTaskId,
+  claimError,
+  claimSuccess,
   onUpdateStatus,
 }) => {
+  const [collectedCodAmounts, setCollectedCodAmounts] = useState<Record<string, string>>({});
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+
+  const handleClaim = (event: React.FormEvent<HTMLFormElement>, taskId: string) => {
+    event.preventDefault();
+    const rawAmount = collectedCodAmounts[taskId]?.trim() ?? '';
+    let validationError = '';
+
+    if (!rawAmount) {
+      validationError = 'Collected COD amount is required.';
+    } else if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(rawAmount) || !Number.isFinite(Number(rawAmount)) || Number(rawAmount) < 0) {
+      validationError = 'Enter a non-negative amount with no more than two decimal places.';
+    }
+
+    if (validationError) {
+      setValidationErrors((current) => ({ ...current, [taskId]: validationError }));
+      return;
+    }
+
+    setValidationErrors((current) => ({ ...current, [taskId]: '' }));
+    void onAcceptTask?.(taskId, Number(rawAmount));
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -71,20 +100,65 @@ export const ErrandFeed: React.FC<ErrandFeedProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-between gap-2">
+              <div className="pt-2 space-y-2">
                 <span className="text-[11px] text-slate-400">
                   Buyer: {task.buyerName}
                 </span>
 
                 {task.status === 'PENDING' && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={isLockedBySchedule}
-                    onClick={() => onAcceptTask?.(task.id)}
+                  <form
+                    className="space-y-2"
+                    noValidate
+                    onSubmit={(event) => handleClaim(event, task.id)}
                   >
-                    {isLockedBySchedule ? 'Locked (Class Schedule)' : 'Accept Errand'}
-                  </Button>
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                      <div className="flex-1">
+                        <label
+                          htmlFor={`collected-cod-${task.id}`}
+                          className="mb-1 block text-xs font-medium text-slate-700"
+                        >
+                          Collected COD amount
+                        </label>
+                        <input
+                          id={`collected-cod-${task.id}`}
+                          name="collectedCodAmount"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          required
+                          value={collectedCodAmounts[task.id] ?? ''}
+                          onChange={(event) => {
+                            setCollectedCodAmounts((current) => ({ ...current, [task.id]: event.target.value }));
+                            setValidationErrors((current) => ({ ...current, [task.id]: '' }));
+                          }}
+                          aria-invalid={Boolean(validationErrors[task.id])}
+                          aria-describedby={validationErrors[task.id] ? `cod-error-${task.id}` : undefined}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-msu-maroon focus:outline-none focus:ring-2 focus:ring-msu-maroon/20"
+                        />
+                      </div>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="primary"
+                        disabled={isLockedBySchedule}
+                        isLoading={claimingTaskId === task.id}
+                      >
+                        {isLockedBySchedule ? 'Locked (Class Schedule)' : claimingTaskId === task.id ? 'Claiming…' : 'Accept Errand'}
+                      </Button>
+                    </div>
+                    {validationErrors[task.id] && (
+                      <p id={`cod-error-${task.id}`} role="alert" className="text-xs text-rose-700">
+                        {validationErrors[task.id]}
+                      </p>
+                    )}
+                    {claimError?.taskId === task.id && (
+                      <p role="alert" className="text-xs text-rose-700">{claimError.message}</p>
+                    )}
+                  </form>
+                )}
+
+                {claimSuccess?.taskId === task.id && (
+                  <p role="status" className="text-xs text-emerald-700">{claimSuccess.message}</p>
                 )}
 
                 {task.status === 'ACCEPTED' && (
