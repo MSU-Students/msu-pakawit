@@ -15,6 +15,10 @@ import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
+import type { OrderSubmission, ProductItem, VirtualStore } from './modules/storefront/types';
+import { SignIn } from './modules/auth/SignIn';
+import { UserProfile } from './modules/users/UserProfile';
+import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
 
 // Mock seed data for Sprint 0 inception showcase
 const mockStore: VirtualStore = {
@@ -99,6 +103,7 @@ const mockSchedules: ScheduleBlock[] = [
 ];
 
 const LOCAL_DEMO_PROFILE_ID = 'local-demo-profile';
+const DEMO_MSU_STUDENT_ID = '2023-01429';
 
 export const App: React.FC = () => {
   const [accessToken, setAccessToken] = useState<string | null>(() =>
@@ -289,9 +294,10 @@ export const App: React.FC = () => {
   const handleAcceptModifiedOrder = async (itemId: number) => {
     const item = await db.syncQueue.get(itemId);
     if (!item?.proposedPayload) return;
+    const proposedPayload = item.proposedPayload;
     await db.transaction('rw', db.syncQueue, db.orders, async () => {
       await db.syncQueue.update(itemId, {
-        payload: item.proposedPayload!,
+        payload: proposedPayload,
         proposedPayload: undefined,
         status: 'PENDING',
         errorMessage: undefined,
@@ -299,10 +305,10 @@ export const App: React.FC = () => {
         updatedAt: Date.now(),
       });
       await db.orders.update(item.entityId, {
-        items: item.proposedPayload.items,
-        totalProductCost: item.proposedPayload.totalProductCost,
-        convenienceFee: item.proposedPayload.convenienceFee,
-        totalAmount: item.proposedPayload.totalAmount,
+        items: proposedPayload.items,
+        totalProductCost: proposedPayload.totalProductCost,
+        convenienceFee: proposedPayload.convenienceFee,
+        totalAmount: proposedPayload.totalAmount,
         reconciliationMessage: 'Updated server price accepted. Waiting to sync.',
         updatedAt: Date.now(),
       });
@@ -405,14 +411,11 @@ export const App: React.FC = () => {
         </div>
 
         {activeTab === 'storefront' && (
-          <div className="space-y-6">
-            <UserProfile key={accessToken ?? 'signed-out'} compact />
-            <StoreCatalog
-              store={mockStore}
-              products={mockProducts}
-              onPlaceOrder={handlePlaceOrder}
-            />
-          </div>
+          <StoreCatalog
+            store={mockStore}
+            products={mockProducts}
+            onPlaceOrder={handlePlaceOrder}
+          />
         )}
 
         {activeTab === 'dispatch' && (
@@ -433,12 +436,49 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'profile' && (
-          <ProfileImageSettings
-            image={profileImage}
-            loadError={profileImageLoadError}
-            onSave={handleProfileImageSave}
-            onDelete={handleProfileImageDelete}
-          />
+          <div className="space-y-6">
+            <ProfileImageSettings
+              image={profileImage}
+              loadError={profileImageLoadError}
+              onSave={handleProfileImageSave}
+              onDelete={handleProfileImageDelete}
+            />
+            <Card>
+              <dl>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  MSU ID
+                </dt>
+                <dd className="mt-1 font-mono font-bold text-slate-900">
+                  {DEMO_MSU_STUDENT_ID}
+                </dd>
+              </dl>
+            </Card>
+            <Card>
+              <div className="pb-3 border-b border-slate-200 mb-4">
+                <h3 className="font-bold text-slate-800">Academic Schedules</h3>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {mockSchedules.map((schedule) => {
+                  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+                  return (
+                    <div key={schedule.id} className="py-3 flex items-center justify-between gap-4 text-sm">
+                      <div>
+                        <p className="font-semibold text-slate-800">
+                          {schedule.courseCode}: {schedule.courseTitle}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {dayNames[schedule.dayOfWeek]} | Room: {schedule.room}
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs text-slate-700 bg-slate-100 px-2 py-1 rounded shrink-0">
+                        {schedule.startTime} - {schedule.endTime}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          </div>
         )}
 
         {activeTab === 'settings' && <MerchantProfileSettings />}

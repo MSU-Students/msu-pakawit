@@ -4,8 +4,12 @@ import React, { useState, useEffect } from 'react';
 import { Store, ShoppingCart, MapPin, Percent, Info, Minus, Plus, Trash2 } from 'lucide-react';
 import { Card } from '../shared/Card';
 import { Badge } from '../shared/Badge';
+import { Button } from '../shared/Button';
 import { ProductCard } from './ProductCard';
 import { calculateOrderPricing } from './pricingCalculator';
+import { getItemCount } from './cartReducer';
+import { useCart } from './useCart';
+import type { OrderSubmission, ProductItem, VirtualStore } from './types';
 
 export interface StoreCatalogProps {
   store: VirtualStore;
@@ -89,7 +93,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
 
   const itemCount = getItemCount(cart);
 
-  const pricingItems = cart.map((item) => ({
+  const pricingItems = cart.map((item: { product: { basePrice: any; }; quantity: any; }) => ({
     basePrice: item.product.basePrice,
     quantity: item.quantity,
   }));
@@ -116,16 +120,28 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
       customerPhone: customerPhone.trim(),
       deliveryAddress: deliveryAddress.trim(),
       dropZone: selectedDropZone,
-      items: cart.map((i) => ({
-        productId: i.product.id,
-        name: i.product.name,
-        quantity: i.quantity,
-        unitPrice: i.product.markupPrice,
+      items: cart.map((item) => ({
+        productId: item.product.id,
+        name: item.product.name,
+        quantity: item.quantity,
+        unitPrice: item.product.markupPrice,
       })),
       totalProductCost: pricingBreakdown.subtotal,
       convenienceFee: pricingBreakdown.convenienceFee,
       totalAmount: pricingBreakdown.grandTotal,
     };
+
+    try {
+      await onPlaceOrder?.(orderData);
+      clearCart();
+      setCustomerName('');
+      setCustomerPhone('');
+      setDeliveryAddress('');
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Unable to place the errand request.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -203,11 +219,57 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   <h4 className="font-bold text-slate-900">Your Errand Cart</h4>
                 </div>
                 <Badge variant="neutral" size="sm">
-                  {cart.reduce((a, b) => a + b.quantity, 0)} items
+                  {itemCount} items
                 </Badge>
               </div>
-                    ))}
-                  </div>
+
+              {cart.length > 0 ? (
+                <div className="space-y-2 py-3 border-b border-slate-200">
+                  {cart.map((item) => (
+                    <div key={item.product.id} className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-slate-800">{item.product.name}</p>
+                        <p className="text-xs text-slate-500">₱{item.product.markupPrice.toFixed(2)} each</p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${item.product.name} quantity`}
+                          className="h-7 w-7 rounded border border-slate-300 flex items-center justify-center"
+                          onClick={() => setQuantity(item.product.id, item.quantity - 1)}
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-6 text-center text-sm" aria-label={`${item.product.name} quantity`}>
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${item.product.name} quantity`}
+                          className="h-7 w-7 rounded border border-slate-300 flex items-center justify-center"
+                          onClick={() => setQuantity(item.product.id, item.quantity + 1)}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.product.name}`}
+                          className="h-7 w-7 rounded text-slate-500 hover:text-rose-700 flex items-center justify-center"
+                          onClick={() => removeItem(item.product.id)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="py-3 text-sm text-slate-500 border-b border-slate-200">
+                  Your cart is empty.
+                </p>
+              )}
+
+              <div>
 
                   <div className="space-y-3 border-t border-slate-200 pt-3">
                     <h5 className="text-sm font-semibold text-slate-800">Customer details</h5>
@@ -320,7 +382,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                     <span>Verified with 4-Digit OTP handoff at drop zone.</span>
                   </div>
                 </div>
-              )}
+
             </form>
           </Card>
         </div>

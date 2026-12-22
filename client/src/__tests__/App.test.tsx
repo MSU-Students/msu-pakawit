@@ -34,7 +34,7 @@ describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
     expect(screen.getByText(/Sprint 0: Architecture, Setup & Design Standards/i)).toBeInTheDocument();
   });
 
-  it('shows the account profile on the dashboard without blocking dashboard content', async () => {
+  it('removes account details from the storefront dashboard', async () => {
     window.localStorage.setItem('accessToken', 'dashboard-test-token');
     let resolveProfile!: (response: ApiResponse<UserProfileData>) => void;
     const profileRequest = jest.spyOn(apiClient, 'get').mockReturnValue(
@@ -46,8 +46,8 @@ describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
     render(<App />);
 
     expect(screen.getByText("Amina's Campus Supplies & Snacks")).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Account overview' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading profile');
+    expect(screen.queryByRole('heading', { name: 'Account overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
     await act(async () => {
       resolveProfile({
@@ -63,11 +63,28 @@ describe('MSU Pakawit App Shell (Sprint 0 Inception)', () => {
       });
     });
 
-    expect(screen.getByText('Amina Radiamoda')).toBeInTheDocument();
-    expect(screen.getByText('amina@msumain.edu.ph')).toBeInTheDocument();
-    expect(screen.getByText('Student')).toBeInTheDocument();
-    expect(screen.getByText('+63 912 345 6789')).toBeInTheDocument();
-    expect(screen.getByText('amina.personal@example.com')).toBeInTheDocument();
-    expect(profileRequest).toHaveBeenCalledWith('/users/me', 'dashboard-test-token');
+    expect(profileRequest).not.toHaveBeenCalled();
+  });
+
+  it('shows MSU ID and academic schedules on the profile page', () => {
+    window.localStorage.setItem('accessToken', 'profile-test-token');
+    jest.spyOn(apiClient, 'get').mockResolvedValue({
+      success: true,
+      data: {
+        id: 'user-1',
+        fullName: 'Amina Radiamoda',
+        email: 'amina@msumain.edu.ph',
+        role: 'STUDENT',
+      },
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Profile' })[0]);
+
+    expect(screen.getByText('MSU ID')).toBeInTheDocument();
+    expect(screen.getByText('2023-01429')).toBeInTheDocument();
+    expect(screen.getByText('Academic Schedules')).toBeInTheDocument();
+    expect(screen.getByText('CS121: Data Structures and Algorithms')).toBeInTheDocument();
+    expect(screen.getByText(/Monday \| Room: CS Lab 2/)).toBeInTheDocument();
   });
 });
