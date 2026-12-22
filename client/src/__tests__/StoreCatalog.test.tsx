@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StoreCatalog } from '../modules/storefront/StoreCatalog';
 import type { ProductItem, VirtualStore } from '../modules/storefront/types';
@@ -56,6 +56,6 @@ describe('StoreCatalog order form', () => {
       convenienceFee: 35,
       totalAmount: 90,
     });
-    expect(screen.queryByText(product.name)).not.toBeInTheDocument();
+    expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
   });
 });
