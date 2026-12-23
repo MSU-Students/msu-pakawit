@@ -1,3 +1,4 @@
+import Dexie from 'dexie';
 import { MSUPakawitDatabase } from '../modules/offline/db';
 
 describe('Dexie.js Offline Database & Outbox Queue', () => {
@@ -71,5 +72,90 @@ describe('Dexie.js Offline Database & Outbox Queue', () => {
 
     expect(queued.clientOrderId).toBe('offline-order-1');
     expect(queued.payload.clientOrderId).toBe('offline-order-1');
+  });
+
+  it('writes an offline order and its outbox item atomically with one idempotency key', async () => {
+    await testDb.createOfflineOrder({
+      id: 'offline-order-2',
+      buyerStudentId: 'student-1',
+      customerName: 'Student',
+      customerPhone: '',
+      deliveryAddress: '',
+      storeId: 'store-1',
+      items: [],
+      totalProductCost: 10,
+      convenienceFee: 2,
+      totalAmount: 12,
+      dropZone: 'Campus Hub',
+      status: 'PENDING',
+      isSynced: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }, {
+      entityType: 'ERRAND_ORDER',
+      entityId: 'offline-order-2',
+      action: 'CREATE',
+      payload: { totalAmount: 12 },
+    });
+
+    const order = await testDb.offlineOrders.get('offline-order-2');
+    const queueItem = (await testDb.syncQueue.toArray())[0];
+    expect(order?.idempotencyKey).toBe(queueItem.idempotencyKey);
+    expect(queueItem.status).toBe('PENDING');
+  });
+
+  it('migrates legacy orders and schedules into their canonical tables', async () => {
+    const databaseName = `legacy-db-${Math.random()}`;
+    const legacyDb = new Dexie(databaseName);
+    legacyDb.version(3).stores({
+      stores: 'id, hostStudentId, vendorOrigin, isActive, isSynced, updatedAt',
+      products: 'id, storeId, category, isAvailable, isSynced, updatedAt',
+      orders: 'id, buyerStudentId, runnerStudentId, storeId, status, isSynced, createdAt',
+      academicSchedules: 'id, studentId, dayOfWeek, courseCode, isLocked',
+      syncQueue: '++id, entityType, entityId, clientOrderId, action, status, createdAt',
+      profileImages: 'id, updatedAt',
+    });
+    await legacyDb.open();
+    await legacyDb.table('orders').put({
+      id: 'legacy-order',
+      buyerStudentId: 'student-1',
+      customerName: 'Student',
+      customerPhone: '',
+      deliveryAddress: '',
+      storeId: 'store-1',
+      items: [],
+      totalProductCost: 10,
+      convenienceFee: 2,
+      totalAmount: 12,
+      dropZone: 'Campus Hub',
+      status: 'PENDING',
+      isSynced: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    await legacyDb.table('academicSchedules').put({
+      id: 'legacy-schedule',
+      studentId: 'student-1',
+      dayOfWeek: 1,
+      startTime: '08:00',
+      endTime: '09:00',
+      courseCode: 'CS101',
+      room: 'Lab',
+      isLocked: true,
+    });
+    legacyDb.close();
+
+    const migratedDb = new MSUPakawitDatabase(databaseName);
+    await migratedDb.open();
+    try {
+      const order = await migratedDb.offlineOrders.get('legacy-order');
+      const schedule = await migratedDb.classSchedules.get('legacy-schedule');
+      expect(order?.dropZone).toBe('Campus Hub');
+      expect(order?.idempotencyKey).toBe('legacy-order');
+      expect(order?.syncStatus).toBe('PENDING');
+      expect(schedule?.isActive).toBe(true);
+    } finally {
+      await migratedDb.delete();
+    }
   });
 });

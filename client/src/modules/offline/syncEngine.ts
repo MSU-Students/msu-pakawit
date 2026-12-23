@@ -1,4 +1,5 @@
 import { db } from './db';
+import { cleanupLocalStorage } from './cleanup';
 import type { SyncQueueItem, SyncStatus } from './types';
 
 type ReconciliationResult = {
@@ -118,6 +119,7 @@ export class SyncEngine {
           if (item.entityType === 'ERRAND_ORDER') {
             await db.orders.update(item.entityId, {
               ...(result.serverOrderId ? { serverOrderId: result.serverOrderId } : {}),
+              syncStatus: status,
               reconciliationStatus: status,
               reconciliationMessage: result.message,
               isSynced: status === 'SYNCED' || status === 'DUPLICATE_SKIPPED',
@@ -151,6 +153,18 @@ export class SyncEngine {
       }
     } finally {
       this.isSyncing = false;
+    }
+
+    if (successful > 0) {
+      void cleanupLocalStorage()
+        .then((report) => {
+          if (report.level !== 'normal') {
+            console.warn(`Local storage cleanup ran at ${report.level} quota level.`, report);
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('Failed to clean up local storage after sync', error);
+        });
     }
 
     return { successful, failed };

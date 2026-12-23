@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './modules/offline/db';
+import { cleanupLocalStorage } from './modules/offline/cleanup';
 import { syncEngine } from './modules/offline/syncEngine';
 import { Navbar } from './modules/shared/Navbar';
 import { OfflineBanner } from './modules/shared/OfflineBanner';
@@ -11,16 +12,20 @@ import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal'
 import { Card } from './modules/shared/Card';
 import { Badge } from './modules/shared/Badge';
 import { Button } from './modules/shared/Button';
+import { SignIn } from './modules/auth/SignIn';
 import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
+import { UserProfile } from './modules/users/UserProfile';
+import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
+import type { OrderSubmission, ProductItem, VirtualStore } from './modules/storefront/types';
 
 // Mock seed data for Sprint 0 inception showcase
 const mockStore: VirtualStore = {
   id: 'store-commercial-center-01',
   name: 'Amina\'s Campus Supplies & Snacks',
-  hostName: 'Amina Radiamoda',
+  hostName: 'Nor-Asiah Ampuan',
   hostStudentId: '2023-01429',
   vendorOrigin: 'Commercial Center (Off-Campus)',
   defaultConvenienceFee: 35.0,
@@ -119,6 +124,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
 
+    void cleanupLocalStorage()
+      .then((report) => {
+        if (report.level !== 'normal') {
+          console.warn(`Local storage cleanup ran at ${report.level} quota level.`, report);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to clean up local storage on startup', error);
+      });
+
     void db.getProfileImage(LOCAL_DEMO_PROFILE_ID)
       .then((image) => {
         if (isMounted) setProfileImage(image);
@@ -183,6 +198,7 @@ export const App: React.FC = () => {
   const handlePlaceOrder = async (orderData: OrderSubmission) => {
     const clientOrderId = crypto.randomUUID();
     const newTaskId = `ERR-${clientOrderId}`;
+    const createdAt = Date.now();
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: mockStore.name,
@@ -193,14 +209,14 @@ export const App: React.FC = () => {
       convenienceFee: orderData.convenienceFee,
       status: 'PENDING',
       buyerName: orderData.customerName,
-      createdAt: Date.now(),
+      createdAt,
     };
 
-    // Save to Dexie IndexedDB
-    await db.orders.put({
+    await db.createOfflineOrder({
       id: newTaskId,
       buyerStudentId: '2023-99999',
       clientOrderId,
+      idempotencyKey: clientOrderId,
       customerName: orderData.customerName,
       customerPhone: orderData.customerPhone,
       deliveryAddress: orderData.deliveryAddress,
@@ -213,15 +229,13 @@ export const App: React.FC = () => {
       status: 'PENDING',
       otpCode: '7429',
       isSynced: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-
-    // Queue in Dexie outbox
-    await db.queueSync({
+      createdAt,
+      updatedAt: createdAt,
+    }, {
       entityType: 'ERRAND_ORDER',
       entityId: newTaskId,
       clientOrderId,
+      idempotencyKey: clientOrderId,
       action: 'CREATE',
       payload: {
         clientOrderId,
@@ -288,10 +302,11 @@ export const App: React.FC = () => {
 
   const handleAcceptModifiedOrder = async (itemId: number) => {
     const item = await db.syncQueue.get(itemId);
-    if (!item?.proposedPayload) return;
+    const proposedPayload = item?.proposedPayload;
+    if (!item || !proposedPayload) return;
     await db.transaction('rw', db.syncQueue, db.orders, async () => {
       await db.syncQueue.update(itemId, {
-        payload: item.proposedPayload!,
+        payload: proposedPayload,
         proposedPayload: undefined,
         status: 'PENDING',
         errorMessage: undefined,
@@ -299,10 +314,10 @@ export const App: React.FC = () => {
         updatedAt: Date.now(),
       });
       await db.orders.update(item.entityId, {
-        items: item.proposedPayload.items,
-        totalProductCost: item.proposedPayload.totalProductCost,
-        convenienceFee: item.proposedPayload.convenienceFee,
-        totalAmount: item.proposedPayload.totalAmount,
+        items: proposedPayload.items,
+        totalProductCost: proposedPayload.totalProductCost,
+        convenienceFee: proposedPayload.convenienceFee,
+        totalAmount: proposedPayload.totalAmount,
         reconciliationMessage: 'Updated server price accepted. Waiting to sync.',
         updatedAt: Date.now(),
       });

@@ -3,9 +3,13 @@ import { db } from '../offline/db';
 import React, { useState, useEffect } from 'react';
 import { Store, ShoppingCart, MapPin, Percent, Info, Minus, Plus, Trash2 } from 'lucide-react';
 import { Card } from '../shared/Card';
+import { Button } from '../shared/Button';
 import { Badge } from '../shared/Badge';
 import { ProductCard } from './ProductCard';
 import { calculateOrderPricing } from './pricingCalculator';
+import { useCart } from './useCart';
+import { getItemCount, MAX_QUANTITY } from './cartReducer';
+import type { VirtualStore, ProductItem, OrderSubmission } from './types';
 
 export interface StoreCatalogProps {
   store: VirtualStore;
@@ -53,11 +57,13 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
     if (!isOnline || products.length === 0) return;
 
     const cacheProducts = async () => {
+      const lastSyncedAt = Date.now();
       await db.products.bulkPut(
         products.map((product) => ({
           ...product,
           isSynced: true,
-          updatedAt: Date.now(),
+          lastSyncedAt,
+          updatedAt: lastSyncedAt,
         }))
       );
     };
@@ -126,6 +132,19 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
       convenienceFee: pricingBreakdown.convenienceFee,
       totalAmount: pricingBreakdown.grandTotal,
     };
+
+    try {
+      await onPlaceOrder?.(orderData);
+      clearCart();
+      setCustomerName('');
+      setCustomerPhone('');
+      setDeliveryAddress('');
+    } catch (error) {
+      console.error('Failed to place errand order', error);
+      setCheckoutError('Your order could not be placed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -203,11 +222,80 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   <h4 className="font-bold text-slate-900">Your Errand Cart</h4>
                 </div>
                 <Badge variant="neutral" size="sm">
-                  {cart.reduce((a, b) => a + b.quantity, 0)} items
+                  {itemCount} {itemCount === 1 ? 'item' : 'items'}
                 </Badge>
               </div>
+
+              {cart.length === 0 ? (
+                <div role="status" className="py-8 text-center text-slate-400 text-sm">
+                  <ShoppingCart className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                  Your cart is empty. Add items from the catalog to build an errand request.
+                </div>
+              ) : (
+                <div className="mt-4 space-y-4">
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {cart.map(({ product, quantity }) => (
+                      <div
+                        key={product.id}
+                        className="text-xs bg-slate-50 p-2 rounded border border-slate-100 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-slate-800">{product.name}</div>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(product.id)}
+                            aria-label={`Remove ${product.name} from cart`}
+                            className="text-rose-500 hover:text-rose-700"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setQuantity(product.id, quantity - 1)}
+                              aria-label={`Decrease quantity of ${product.name}`}
+                              className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span
+                              className="w-8 text-center font-semibold"
+                              aria-label={`Quantity of ${product.name}`}
+                            >
+                              {quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQuantity(product.id, quantity + 1)}
+                              disabled={quantity >= MAX_QUANTITY}
+                              aria-label={`Increase quantity of ${product.name}`}
+                              className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100 disabled:opacity-40"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="text-slate-500">₱{product.markupPrice.toFixed(2)} each</div>
+                            <div className="font-semibold text-slate-800">
+                              ₱{(product.markupPrice * quantity).toFixed(2)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     ))}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="text-[11px] text-slate-500 hover:text-rose-600 underline"
+                  >
+                    Clear cart
+                  </button>
 
                   <div className="space-y-3 border-t border-slate-200 pt-3">
                     <h5 className="text-sm font-semibold text-slate-800">Customer details</h5>
