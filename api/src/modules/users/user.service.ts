@@ -19,6 +19,14 @@ const ADMIN_ACCOUNT_MUTATION_LOCK_ID = 1146110032;
 
 @Injectable()
 export class UserService {
+  async updatePassword(id: string, newPasswordHash: string) {
+    const user = await this.userRepo.findOneBy({ id });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    user.passwordHash = newPasswordHash;
+    return this.saveWithConflictHandling(this.userRepo, user);
+  }
   constructor(
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     private readonly dataSource: DataSource,
