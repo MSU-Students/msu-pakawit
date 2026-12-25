@@ -8,6 +8,7 @@ export interface UserProfileData {
   fullName: string;
   email: string;
   role: string;
+  profilePicture?: string | null;
   phone?: string | null;
   alternativeEmail?: string | null;
 }
@@ -32,7 +33,15 @@ export const mapUserProfile = (profile: UserProfileData): UserProfileView => ({
   alternativeEmail: profile.alternativeEmail?.trim() || 'Not provided',
 });
 
-export const UserProfile: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+interface UserProfileProps {
+  compact?: boolean;
+  onProfilePictureLoad?: (image: string | null) => void;
+}
+
+export const UserProfile: React.FC<UserProfileProps> = ({
+  compact = false,
+  onProfilePictureLoad,
+}) => {
   const [profile, setProfile] = useState<UserProfileView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -44,6 +53,7 @@ export const UserProfile: React.FC<{ compact?: boolean }> = ({ compact = false }
     if (!accessToken) {
       setError('Sign in to view your profile.');
       setIsLoading(false);
+      onProfilePictureLoad?.(null);
       return () => {
         isMounted = false;
       };
@@ -53,8 +63,10 @@ export const UserProfile: React.FC<{ compact?: boolean }> = ({ compact = false }
       if (!isMounted) return;
       if (!response.success || !response.data) {
         setError(response.error || 'Unable to load your profile.');
+        onProfilePictureLoad?.(null);
       } else {
         setProfile(mapUserProfile(response.data));
+        onProfilePictureLoad?.(response.data.profilePicture ?? null);
       }
       setIsLoading(false);
     });
@@ -62,7 +74,7 @@ export const UserProfile: React.FC<{ compact?: boolean }> = ({ compact = false }
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [onProfilePictureLoad]);
 
   return (
     <section aria-labelledby="profile-heading" className="space-y-4">

@@ -25,8 +25,7 @@ describe('ProfileImageSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /save profile image/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(preview.getAttribute('src')));
-    expect(await screen.findByRole('status')).toHaveTextContent(/saved in this browser/i);
-    expect(screen.getAllByText(/not linked to an authenticated account or synced/i).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('status')).toHaveTextContent(/saved to your account/i);
   });
 
   it('shows a save error and keeps the preview when storage fails', async () => {
@@ -40,7 +39,7 @@ describe('ProfileImageSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /save profile image/i }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not save the profile image/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not save the profile picture/i);
     expect(screen.getByAltText('Profile picture preview')).toBeInTheDocument();
   });
 
@@ -59,7 +58,7 @@ describe('ProfileImageSettings', () => {
 
     expect(confirmSpy).toHaveBeenCalled();
     expect(onDelete).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('status')).toHaveTextContent(/deleted from this browser/i);
+    expect(await screen.findByRole('status')).toHaveTextContent(/deleted from your account/i);
     confirmSpy.mockRestore();
   });
 
@@ -110,9 +109,9 @@ describe('ProfileImageSettings', () => {
     expect(screen.queryByAltText('Profile picture preview')).not.toBeInTheDocument();
   });
 
-  it('rejects images larger than 5 MB', () => {
+  it('rejects images larger than 25 MB', () => {
     render(<ProfileImageSettings image={null} onSave={jest.fn()} onDelete={jest.fn()} />);
-    const oversizedImage = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'profile.png', {
+    const oversizedImage = new File([new Uint8Array(25 * 1024 * 1024 + 1)], 'profile.png', {
       type: 'image/png',
     });
 
@@ -120,6 +119,6 @@ describe('ProfileImageSettings', () => {
       target: { files: [oversizedImage] },
     });
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/smaller than 5 MB/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/25 MB or smaller/i);
   });
 });

@@ -4,7 +4,7 @@ import { Button } from '../shared/Button';
 import { Card } from '../shared/Card';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_SIZE_BYTES = 25 * 1024 * 1024;
 
 interface ProfileImageSettingsProps {
   image: string | null;
@@ -38,7 +38,7 @@ export const ProfileImageSettings: React.FC<ProfileImageSettingsProps> = ({
     }
     if (file.size > MAX_IMAGE_SIZE_BYTES) {
       setPreview(null);
-      setError('Choose an image smaller than 5 MB.');
+      setError('Choose an image that is 25 MB or smaller.');
       return;
     }
 
@@ -59,9 +59,9 @@ export const ProfileImageSettings: React.FC<ProfileImageSettingsProps> = ({
     try {
       await onSave(preview);
       setPreview(null);
-      setStatus('Profile image saved in this browser for the local demo profile. It is not linked to an authenticated account or synced.');
+      setStatus('Profile picture saved to your account.');
     } catch {
-      setError('Could not save the profile image to this browser. Please try again.');
+      setError('Could not save the profile picture to your account. Please try again.');
     }
   };
 
@@ -72,9 +72,9 @@ export const ProfileImageSettings: React.FC<ProfileImageSettingsProps> = ({
 
     try {
       await onDelete();
-      setStatus('Profile picture deleted from this browser for the local demo profile.');
+      setStatus('Profile picture deleted from your account.');
     } catch {
-      setError('Could not delete the profile picture from this browser. Please try again.');
+      setError('Could not delete the profile picture from your account. Please try again.');
     }
   };
 
@@ -88,10 +88,7 @@ export const ProfileImageSettings: React.FC<ProfileImageSettingsProps> = ({
       <Card className="box-border w-full min-w-0 space-y-6">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Profile picture</h2>
-          <p className="mt-1 text-sm text-slate-600">JPEG, PNG, or WebP. Maximum file size: 5 MB.</p>
-          <p className="mt-1 text-sm text-slate-600">
-            This image is stored only in this browser for the local demo profile; it is not linked to an authenticated account or synced.
-          </p>
+          <p className="mt-1 text-sm text-slate-600">JPEG, PNG, or WebP. Maximum file size: 25 MB.</p>
         </div>
 
         <div className="grid w-full min-w-0 grid-cols-1 gap-6 sm:grid-cols-2">

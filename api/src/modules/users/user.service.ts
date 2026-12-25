@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -15,6 +17,8 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 
 export const normalizeUsername = (username: string): string => username.trim().toLowerCase();
+export const MAX_PROFILE_PICTURE_BYTES = 25 * 1024 * 1024;
+const PROFILE_PICTURE_PATTERN = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]*={0,2})$/;
 const ADMIN_ACCOUNT_MUTATION_LOCK_ID = 1146110032;
 
 @Injectable()
@@ -27,6 +31,14 @@ export class UserService {
 
   findById(id: string): Promise<User | null> {
     return this.userRepo.findOneBy({ id });
+  }
+
+  findByIdWithProfilePicture(id: string): Promise<User | null> {
+    return this.userRepo
+      .createQueryBuilder('user')
+      .addSelect('user.profilePicture')
+      .where('user.id = :id', { id })
+      .getOne();
   }
 
   findByMsuIdWithSchedules(msuIdNumber: string): Promise<User | null> {
@@ -84,6 +96,35 @@ export class UserService {
       user.alternativeEmail = dto.alternativeEmail?.trim().toLowerCase() || null;
     }
     return this.saveWithConflictHandling(this.userRepo, user);
+  }
+
+  async saveProfilePicture(id: string, image: unknown): Promise<User> {
+    if (typeof image !== 'string') {
+      throw new BadRequestException('A JPEG, PNG, or WebP profile picture is required');
+    }
+
+    const match = PROFILE_PICTURE_PATTERN.exec(image);
+    if (!match || match[2].length === 0 || match[2].length % 4 !== 0) {
+      throw new BadRequestException('A valid JPEG, PNG, or WebP profile picture is required');
+    }
+
+    const padding = match[2].endsWith('==') ? 2 : match[2].endsWith('=') ? 1 : 0;
+    const imageBytes = (match[2].length / 4) * 3 - padding;
+    if (imageBytes > MAX_PROFILE_PICTURE_BYTES) {
+      throw new PayloadTooLargeException('Profile pictures must not exceed 25 MB');
+    }
+
+    const user = await this.userRepo.findOneBy({ id });
+    if (!user) throw new NotFoundException('User not found');
+    user.profilePicture = image;
+    return this.userRepo.save(user);
+  }
+
+  async deleteProfilePicture(id: string): Promise<User> {
+    const user = await this.userRepo.findOneBy({ id });
+    if (!user) throw new NotFoundException('User not found');
+    user.profilePicture = null;
+    return this.userRepo.save(user);
   }
 
   async assignRole(actorUserId: string, targetUserId: string, role: UserRole): Promise<User> {

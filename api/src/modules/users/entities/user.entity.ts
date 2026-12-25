@@ -41,6 +41,9 @@ export class User {
   @Column({ nullable: true, length: 254 })
   alternativeEmail: string | null;
 
+  @Column({ type: 'text', nullable: true, select: false })
+  profilePicture: string | null;
+
   @Column({
     type: 'enum',
     enum: UserRole,

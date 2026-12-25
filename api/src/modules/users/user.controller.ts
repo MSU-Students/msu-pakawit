@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -48,8 +49,26 @@ export class UserController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get the authenticated user profile' })
   async getMe(@Req() request: AuthenticatedRequest) {
-    const user = await this.userService.findById(request.user.sub);
-    return user ? toUserResponse(user) : null;
+    const user = await this.userService.findByIdWithProfilePicture(request.user.sub);
+    return user ? { ...toUserResponse(user), profilePicture: user.profilePicture ?? null } : null;
+  }
+
+  @Post('me/profile-picture')
+  @UseGuards(JwtAuthGuard, ActiveUserGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Save the authenticated user profile picture' })
+  async saveProfilePicture(@Req() request: AuthenticatedRequest, @Body('image') image: unknown) {
+    const user = await this.userService.saveProfilePicture(request.user.sub, image);
+    return { profilePicture: user.profilePicture };
+  }
+
+  @Delete('me/profile-picture')
+  @UseGuards(JwtAuthGuard, ActiveUserGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete the authenticated user profile picture' })
+  async deleteProfilePicture(@Req() request: AuthenticatedRequest) {
+    await this.userService.deleteProfilePicture(request.user.sub);
+    return { profilePicture: null };
   }
 
   @Patch('me')

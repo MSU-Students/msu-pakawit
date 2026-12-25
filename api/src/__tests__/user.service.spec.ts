@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, PayloadTooLargeException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import * as argon2 from 'argon2';
@@ -128,6 +128,31 @@ describe('UserService', () => {
     expect(user.phone).toBeNull();
     expect(user.alternativeEmail).toBeNull();
   });
+
+  it('saves and deletes the authenticated user profile picture', async () => {
+    const user = { id: 'user-1', profilePicture: null } as User;
+    repository.findOneBy.mockResolvedValue(user);
+    const image = 'data:image/png;base64,cHJvZmlsZQ==';
+
+    await expect(service.saveProfilePicture('user-1', image)).resolves.toMatchObject({
+      profilePicture: image,
+    });
+    expect(repository.save).toHaveBeenCalledWith(user);
+
+    await expect(service.deleteProfilePicture('user-1')).resolves.toMatchObject({
+      profilePicture: null,
+    });
+    expect(repository.save).toHaveBeenLastCalledWith(user);
+  });
+
+  it('rejects profile pictures larger than 25 MB', async () => {
+    const oversizedData = 'A'.repeat(Math.ceil((25 * 1024 * 1024 + 1) / 3) * 4);
+    await expect(
+      service.saveProfilePicture('user-1', `data:image/png;base64,${oversizedData}`),
+    ).rejects.toBeInstanceOf(PayloadTooLargeException);
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
   it('saves a role change and its actor audit record in the same transaction', async () => {
     const target = {
       id: 'target-user',

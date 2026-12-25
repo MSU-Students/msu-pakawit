@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './modules/offline/db';
 import { syncEngine } from './modules/offline/syncEngine';
@@ -16,6 +16,7 @@ import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidato
 import { UserProfile } from './modules/users/UserProfile';
 import { SignIn } from './modules/auth/SignIn';
 import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
+import { apiClient } from './modules/shared/apiClient';
 import type { VirtualStore, ProductItem } from './modules/storefront/types';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
@@ -102,8 +103,6 @@ const mockSchedules: ScheduleBlock[] = [
   },
 ];
 
-const LOCAL_DEMO_PROFILE_ID = 'local-demo-profile';
-
 export const App: React.FC = () => {
   const [accessToken, setAccessToken] = useState<string | null>(() =>
     window.localStorage.getItem('accessToken'),
@@ -114,28 +113,18 @@ export const App: React.FC = () => {
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [profileImageLoadError, setProfileImageLoadError] = useState<string | null>(null);
+  const handleProfilePictureLoad = useCallback((image: string | null) => {
+    setProfileImage(image);
+    setProfileImageLoadError(null);
+  }, []);
 
   // Live Query Dexie IndexedDB sync queue
   const pendingSyncQueue = useLiveQuery(() => db.getPendingSyncItems()) || [];
 
   useEffect(() => {
-    let isMounted = true;
-
-    void db.getProfileImage(LOCAL_DEMO_PROFILE_ID)
-      .then((image) => {
-        if (isMounted) setProfileImage(image);
-      })
-      .catch((error: unknown) => {
-        console.error('Failed to load the local demo profile image', error);
-        if (isMounted) {
-          setProfileImageLoadError('Could not load the saved profile image from this browser.');
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    setProfileImage(null);
+    setProfileImageLoadError(accessToken ? null : 'Sign in to load your profile picture.');
+  }, [accessToken]);
 
   // Simulated live tasks state
   const [tasks, setTasks] = useState<ErrandTask[]>([
@@ -218,13 +207,28 @@ export const App: React.FC = () => {
   };
 
   const handleProfileImageSave = async (image: string) => {
-    await db.saveProfileImage(image, LOCAL_DEMO_PROFILE_ID);
-    setProfileImage(image);
+    if (!accessToken) throw new Error('Sign in to save a profile picture.');
+    const response = await apiClient.post<{ profilePicture: string }>(
+      '/users/me/profile-picture',
+      { image },
+      accessToken,
+    );
+    if (!response.success || !response.data) {
+      throw new Error(response.error || 'Could not save the profile picture.');
+    }
+    setProfileImage(response.data.profilePicture);
     setProfileImageLoadError(null);
   };
 
   const handleProfileImageDelete = async () => {
-    await db.deleteProfileImage(LOCAL_DEMO_PROFILE_ID);
+    if (!accessToken) throw new Error('Sign in to delete a profile picture.');
+    const response = await apiClient.delete<{ profilePicture: null }>(
+      '/users/me/profile-picture',
+      accessToken,
+    );
+    if (!response.success) {
+      throw new Error(response.error || 'Could not delete the profile picture.');
+    }
     setProfileImage(null);
     setProfileImageLoadError(null);
   };
@@ -272,6 +276,7 @@ export const App: React.FC = () => {
         isOnline={!isSimulatedOffline}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        profileImage={profileImage}
         pendingSyncCount={pendingSyncQueue.length}
       />
 
@@ -349,7 +354,11 @@ export const App: React.FC = () => {
 
         {activeTab === 'storefront' && (
           <div className="space-y-6">
-            <UserProfile key={accessToken ?? 'signed-out'} compact />
+            <UserProfile
+              key={accessToken ?? 'signed-out'}
+              compact
+              onProfilePictureLoad={handleProfilePictureLoad}
+            />
             <StoreCatalog
               store={mockStore}
               products={mockProducts}
@@ -440,7 +449,12 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {activeTab === 'profile' && <UserProfile key={accessToken ?? 'signed-out'} />}
+        {activeTab === 'profile' && (
+          <UserProfile
+            key={accessToken ?? 'signed-out'}
+            onProfilePictureLoad={handleProfilePictureLoad}
+          />
+        )}
       </main>
 
       {/* OTP Modal */}

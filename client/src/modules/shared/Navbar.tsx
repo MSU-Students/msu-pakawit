@@ -6,6 +6,7 @@ export interface NavbarProps {
   isOnline: boolean;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  profileImage: string | null;
   pendingSyncCount?: number;
 }
 
@@ -13,6 +14,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isOnline,
   activeTab,
   onTabChange,
+  profileImage,
   pendingSyncCount = 0,
 }) => {
   const navItems = [
@@ -20,7 +22,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'dispatch', label: 'Errand Dispatch', icon: Navigation },
     { id: 'guardrails', label: 'Time-Lock & OTP', icon: ShieldCheck },
     { id: 'offline', label: 'Offline Sync', icon: Clock },
-    { id: 'profile', label: 'Profile', icon: UserRound },
     { id: 'settings', label: 'Profile Settings', icon: UserRound },
   ];
 
@@ -68,6 +69,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Online/Offline Status Indicator */}
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onTabChange('profile')}
+              aria-label="Profile"
+              title="Profile"
+              className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/40 ${
+                activeTab === 'profile' ? 'ring-2 ring-msu-gold' : ''
+              }`}
+            >
+              {profileImage ? (
+                <img src={profileImage} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <UserRound className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
             {isOnline ? (
               <Badge variant="success" size="sm" className="flex items-center gap-1 bg-emerald-950/80 text-emerald-300 border-emerald-500/40">
                 <Wifi className="w-3 h-3" />
