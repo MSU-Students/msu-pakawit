@@ -1,5 +1,6 @@
 
 import Dexie, { type Table } from 'dexie';
+import type { CartItem } from '../storefront/types';
 import type {
   LocalCartItem,
   LocalStore,
@@ -17,6 +18,12 @@ export interface LocalProfileImage {
   updatedAt: number;
 }
 
+export interface LocalSavedCart {
+  id: 'active-cart';
+  items: CartItem[];
+  selectedDropZone: string;
+  updatedAt: number;
+}
 type NewSyncQueueItem = Omit<
   SyncQueueItem,
   'id' | 'retryCount' | 'createdAt' | 'updatedAt' | 'status'
@@ -31,6 +38,7 @@ export class MSUPakawitDatabase extends Dexie {
   classSchedules!: Table<LocalAcademicSchedule, string>;
   syncQueue!: Table<SyncQueueItem, number>;
   profileImages!: Table<LocalProfileImage, string>;
+  savedCarts!: Table<LocalSavedCart, string>;
   syncMetadata!: Table<SyncMetadataRecord, string>;
 
   get orders(): Table<LocalErrandOrder, string> {
@@ -67,6 +75,7 @@ export class MSUPakawitDatabase extends Dexie {
       products: 'id, storeId, category, isAvailable, isSynced, updatedAt',
       orders: 'id, buyerStudentId, runnerStudentId, storeId, status, isSynced, createdAt',
       academicSchedules: 'id, studentId, dayOfWeek, courseCode, isLocked',
+      savedCarts: 'id',
       syncQueue: '++id, entityType, entityId, clientOrderId, action, status, createdAt',
       profileImages: 'id, updatedAt',
     });
@@ -84,6 +93,7 @@ export class MSUPakawitDatabase extends Dexie {
         syncQueue: '++id, entityType, entityId, clientOrderId, &idempotencyKey, dropZoneId, action, status, createdAt, updatedAt, [status+createdAt]',
         profileImages: 'id, updatedAt',
         syncMetadata: 'key, updatedAt',
+        savedCarts: 'id',
       })
       .upgrade(async (transaction) => {
         const [legacyOrders, legacySchedules, queueItems] = await Promise.all([
@@ -125,6 +135,19 @@ export class MSUPakawitDatabase extends Dexie {
           updatedAt: now,
         });
       });
+  }
+
+  async getSavedCart(): Promise<LocalSavedCart | undefined> {
+    return await this.savedCarts.get('active-cart');
+  }
+
+  async saveCart(items: CartItem[], selectedDropZone: string): Promise<void> {
+    await this.savedCarts.put({
+      id: 'active-cart',
+      items,
+      selectedDropZone,
+      updatedAt: Date.now(),
+    });
   }
 
   async saveProfileImage(image: string, userId: string) {

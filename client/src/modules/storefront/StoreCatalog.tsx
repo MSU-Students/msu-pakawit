@@ -14,12 +14,18 @@ import type { VirtualStore, ProductItem, OrderSubmission } from './types';
 export interface StoreCatalogProps {
   store: VirtualStore;
   products: ProductItem[];
+  cartItemCount?: number;
+  onAddToCart?: (product: ProductItem) => void;
+  onViewCart?: () => void;
   onPlaceOrder?: (orderData: OrderSubmission) => void | Promise<void>;
 }
 
 export const StoreCatalog: React.FC<StoreCatalogProps> = ({
   store,
   products,
+  cartItemCount,
+  onAddToCart,
+  onViewCart,
   onPlaceOrder,
 }) => {
   const { cart, addItem, removeItem, setQuantity, clearCart } = useCart(store.id);
@@ -181,6 +187,13 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
             </div>
           </div>
         </div>
+        <Button
+            variant="outline"
+            leftIcon={<ShoppingCart className="w-4 h-4" />}
+            onClick={onViewCart}
+          >
+            View Cart ({cartItemCount})
+          </Button>
       </Card>
 
     {!isOnline && (
@@ -206,12 +219,15 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
               <ProductCard
                 key={product.id}
                 product={product}
-                onAddToCart={addItem}
+                onAddToCart={(item) => {
+                  addItem(item);
+                  onAddToCart?.(item);
+                }}
               />
             ))}
           </div>
         </div>
-
+        
         {/* Errand Cart & Drop Hub Selection */}
         <div className="space-y-4">
           <Card className="sticky top-20 border-slate-300">
