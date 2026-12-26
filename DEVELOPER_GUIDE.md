@@ -64,7 +64,7 @@ msu-pakawit/
         │   ├── storefront/    # [Team 1] Store & Product entities, service, controller
         │   ├── dispatch/      # [Team 2] ErrandOrder entity, runner assignment
         │   ├── sync/          # [Team 3] SyncJournal entity, batch outbox reconciliation
-        │   ├── users/         # [Team 4] User entity, account and role management
+        │   ├── users/         # [Team 4] User entity, account, role management and role audit
         │   ├── auth/          # [Team 4] Username/password login and JWT issuance
         │   ├── guardrails/    # [Team 4] Academic schedules, OTP entities and services
         │   └── shared/        # [Team 5] TypeORM configuration, health check and JWT verification
@@ -127,6 +127,8 @@ Usernames are case-insensitive and normalized to lowercase. They must be 3-32 ch
 
 On an empty Sprint 0 database, create the first administrator once with `POST /api/users/bootstrap-admin`, supplying the configured `BOOTSTRAP_ADMIN_SECRET` in the `x-bootstrap-secret` header. The endpoint is unavailable after any user exists. Remove the bootstrap secret from the environment after use. Administrators can then provision users through `POST /api/users`; protected routes use bearer access tokens issued by `POST /api/auth/login`.
 
+The client’s **Profile Settings** tab signs in through the API and keeps the access token in memory for authenticated requests. Users can view their role there; only active administrators can select a user and assign a role. Each actual role change is written atomically with its audit record (`actorUserId`, `targetUserId`, `oldRole`, `newRole`, and `changedAt`) to `user_role_audits`. Development TypeORM synchronization creates this table automatically; production startup runs the included migration with synchronization disabled.
+
 ### 4.4 Running Development Servers
 
 **Option A: Running Both Simultaneously**
@@ -154,11 +156,30 @@ docker compose up --build
 
 ### 5.1 Client-Side Dexie.js Schema
 Located at `client/src/modules/offline/db.ts`:
-1. `stores`: Local cache of active campus storefronts.
-2. `products`: Local cache of store products with base and marked-up prices.
-3. `orders`: Local store of user orders and runner tasks.
-4. `academicSchedules`: Cached class schedules for client-side instant guardrail checks.
-5. `syncQueue`: Client-side transactional mutation journal (Outbox queue).
+1. `stores` and `products`: Catalog cache, including virtual inventory, physical vendor information, and base/marked-up prices.
+2. `cartItems`: Local cart state and price snapshots for offline COD calculations.
+3. `offlineOrders` and `syncQueue`: Local order records and the idempotent outbox; legacy `orders` access is retained as an API alias.
+4. `userProfile` and `classSchedules`: Minimal role metadata and cached academic guardrail blocks; legacy `academicSchedules` access is retained as an API alias.
+5. `syncMetadata`: Last-sync checkpoints and local schema version state.
+
+| Table | Primary key | Main access paths / relationship |
+|---|---|---|
+| `stores` | Server-issued UUID/string ID | `hostStudentId`, vendor identity, and freshness; stores represent virtual storefronts, with physical vendor identity kept as metadata. |
+| `products` | Server-issued UUID/string ID | `storeId` and `[storeId+category]`; many products belong to one store. Missing/zero stock does not imply an unavailable virtual listing. |
+| `cartItems` | Client-generated UUID | `[storeId+productId]` and unique `[userId+storeId+productId]`; each row links one user, store, and product and snapshots COD prices. |
+| `offlineOrders` | Client-generated UUID | Store, buyer/time, delivery zone, and sync state; one order may have outbox work in `syncQueue`. |
+| `syncQueue` | Auto-increment local sequence | Unique idempotency key and `[status+createdAt]` for ordered retry batches; local sequence is not an API identity. |
+| `userProfile` | User ID | One minimal cached role/profile per user. |
+| `classSchedules` | Schedule UUID | `[studentId+dayOfWeek]` for offline guardrail lookups. |
+| `syncMetadata` | Metadata key | Full/delta sync checkpoints and schema version marker. |
+
+Use stable UUID/string IDs for records that must be created offline and reconciled with the server; do not rely on an auto-incremented IndexedDB key as an order or idempotency identity. The queue's auto-increment key is only a compact local ordering key. Compound indexes follow the app's local query patterns and keep catalog/category, status/time, and student/day lookups bounded without a network round trip.
+
+Schema evolution is versioned: preserve historical Dexie version declarations and add a new version with an explicit `.upgrade()` when moving data between stores or changing record shape. Current version 4 migrates the former `orders` and `academicSchedules` stores to `offlineOrders` and `classSchedules`, and adds idempotency and sync metadata. Keep legacy table aliases until consumers are migrated.
+
+IndexedDB index keys must be valid key types (strings, numbers, dates, binary values, or arrays of these); do not index boolean fields such as `isActive` or `isAvailable`.
+
+See [`client/src/modules/offline/STORAGE_CLEANUP.md`](client/src/modules/offline/STORAGE_CLEANUP.md) for per-table retention, protected records, quota thresholds, and cleanup triggers. Cleanup runs via `cleanupLocalStorage()` and must never evict pending/failed work, active carts, or active schedules.
 
 ### 5.2 Outbox Sync Lifecycle
 ```
