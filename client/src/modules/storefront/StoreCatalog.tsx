@@ -14,9 +14,9 @@ import type { VirtualStore, ProductItem, OrderSubmission } from './types';
 export interface StoreCatalogProps {
   store: VirtualStore;
   products: ProductItem[];
-  cartItemCount: number;
-  onAddToCart: (product: ProductItem) => void;
-  onViewCart: () => void;
+  cartItemCount?: number;
+  onAddToCart?: (product: ProductItem) => void;
+  onViewCart?: () => void;
   onPlaceOrder?: (orderData: OrderSubmission) => void | Promise<void>;
 }
 
@@ -26,6 +26,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
   cartItemCount,
   onAddToCart,
   onViewCart,
+  onPlaceOrder,
 }) => {
   const { cart, addItem, removeItem, setQuantity, clearCart } = useCart(store.id);
   const [selectedDropZone, setSelectedDropZone] = useState('Science Complex Drop Hub');
@@ -218,7 +219,10 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
               <ProductCard
                 key={product.id}
                 product={product}
-                onAddToCart={addItem}
+                onAddToCart={(item) => {
+                  addItem(item);
+                  onAddToCart?.(item);
+                }}
               />
             ))}
           </div>

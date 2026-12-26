@@ -14,15 +14,13 @@ import { Badge } from './modules/shared/Badge';
 import { Button } from './modules/shared/Button';
 import { SignIn } from './modules/auth/SignIn';
 import { ProfileImageSettings } from './modules/users/ProfileImageSettings';
-import { UserProfile } from './modules/users/UserProfile';
 import { MerchantProfileSettings } from './modules/users/MerchantProfileSettings';
 import { isCourierLockedBySchedule } from './modules/guardrails/scheduleValidator';
 import { CartPage } from './modules/storefront/CartPage';
-import type { CartItem, ErrandOrderRequest, VirtualStore, ProductItem } from './modules/storefront/types';
+import type { CartItem, ErrandOrderRequest, OrderSubmission, VirtualStore, ProductItem } from './modules/storefront/types';
 import { ProfileSettings } from './modules/users/ProfileSettings';
 import type { ErrandTask } from './modules/dispatch/types';
 import type { ScheduleBlock } from './modules/guardrails/types';
-import type { OrderSubmission, ProductItem, VirtualStore } from './modules/storefront/types';
 
 // Mock seed data for Sprint 0 inception showcase
 const mockStore: VirtualStore = {
@@ -277,8 +275,6 @@ export const App: React.FC = () => {
       });
   };
 
-  const handlePlaceOrder = async (orderData: ErrandOrderRequest) => {
-    const newTaskId = `ERR-${Math.floor(1000 + Math.random() * 9000)}`;
   useEffect(() => {
     const showReconciliationNotice = (event: Event) => {
       const detail = (event as CustomEvent<{ message?: string }>).detail;
@@ -288,10 +284,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('order-reconciliation-notification', showReconciliationNotice);
   }, []);
 
-  const handlePlaceOrder = async (orderData: OrderSubmission) => {
+  const handlePlaceOrder = async (orderData: ErrandOrderRequest | OrderSubmission) => {
     const clientOrderId = crypto.randomUUID();
     const newTaskId = `ERR-${clientOrderId}`;
     const createdAt = Date.now();
+    const isFullSubmission = 'customerName' in orderData;
+    const customerName = isFullSubmission ? orderData.customerName : 'Local Student';
+    const customerPhone = isFullSubmission ? orderData.customerPhone : '';
+    const deliveryAddress = isFullSubmission ? orderData.deliveryAddress : orderData.dropZone;
     const newTask: ErrandTask = {
       id: newTaskId,
       storeName: mockStore.name,
@@ -301,7 +301,7 @@ export const App: React.FC = () => {
       totalAmount: orderData.totalAmount,
       convenienceFee: orderData.convenienceFee,
       status: 'PENDING',
-      buyerName: orderData.customerName,
+      buyerName: customerName,
       createdAt,
     };
 
@@ -311,10 +311,9 @@ export const App: React.FC = () => {
       storeId: orderData.storeId,
       clientOrderId,
       idempotencyKey: clientOrderId,
-      customerName: orderData.customerName,
-      customerPhone: orderData.customerPhone,
-      deliveryAddress: orderData.deliveryAddress,
-      storeId: mockStore.id,
+      customerName,
+      customerPhone,
+      deliveryAddress,
       items: orderData.items,
       totalProductCost: orderData.totalProductCost,
       convenienceFee: orderData.convenienceFee,
@@ -542,6 +541,7 @@ export const App: React.FC = () => {
             cartItemCount={cart.reduce((total, item) => total + item.quantity, 0)}
             onAddToCart={handleAddToCart}
             onViewCart={() => setActiveTab('cart')}
+            onPlaceOrder={handlePlaceOrder}
           />
         )}
 

@@ -135,6 +135,7 @@ export class MSUPakawitDatabase extends Dexie {
           updatedAt: now,
         });
       });
+  }
 
   async getSavedCart(): Promise<LocalSavedCart | undefined> {
     return await this.savedCarts.get('active-cart');
