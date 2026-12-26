@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 export enum ErrandOrderStatus {
@@ -15,6 +16,10 @@ export enum ErrandOrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
+@Index('UQ_errand_orders_clientOrderId', ['clientOrderId'], {
+  unique: true,
+  where: '"clientOrderId" IS NOT NULL',
+})
 @Entity('errand_orders')
 export class ErrandOrder {
   @PrimaryGeneratedColumn('uuid')
@@ -29,6 +34,9 @@ export class ErrandOrder {
   @Column()
   storeId: string;
 
+  @Column({ nullable: true })
+  clientOrderId: string | null;
+
   @Column('jsonb', { default: [] })
   items: Array<{ productId: string; name: string; quantity: number; unitPrice: number }>;
 
@@ -40,6 +48,9 @@ export class ErrandOrder {
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   totalAmount: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  collectedCodAmount: number | null;
 
   @Column()
   dropZone: string;

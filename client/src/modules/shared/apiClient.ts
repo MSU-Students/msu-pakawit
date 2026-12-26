@@ -3,7 +3,7 @@ import type { ApiResponse } from './types';
 export interface AuthenticatedApiClient {
   readonly hasAccessToken: boolean;
   setAccessToken(token: string | null): void;
-  get<T>(path: string): Promise<ApiResponse<T>>;
+  get<T>(path: string, accessToken?: string): Promise<ApiResponse<T>>;
   post<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
   patch<T>(path: string, body: unknown): Promise<ApiResponse<T>>;
 }
@@ -30,8 +30,8 @@ export class ApiClient implements AuthenticatedApiClient {
     this.accessToken = token;
   }
 
-  async get<T>(path: string): Promise<ApiResponse<T>> {
-    return this.request<T>(path, 'GET');
+  async get<T>(path: string, accessToken?: string): Promise<ApiResponse<T>> {
+    return this.request<T>(path, 'GET', undefined, accessToken);
   }
 
   async post<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
@@ -42,11 +42,17 @@ export class ApiClient implements AuthenticatedApiClient {
     return this.request<T>(path, 'PATCH', body);
   }
 
-  private async request<T>(path: string, method: string, body?: unknown): Promise<ApiResponse<T>> {
+  private async request<T>(
+    path: string,
+    method: string,
+    body?: unknown,
+    accessToken?: string,
+  ): Promise<ApiResponse<T>> {
     try {
       const headers: Record<string, string> = {};
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+      const token = accessToken ?? this.accessToken;
+      if (token) headers.Authorization = `Bearer ${token}`;
       const response = await fetch(`${this.baseUrl}${path}`, {
         method,
         headers,
