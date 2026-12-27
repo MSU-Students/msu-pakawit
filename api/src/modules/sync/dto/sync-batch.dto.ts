@@ -7,6 +7,12 @@ export class SyncBatchItemDto {
   @IsOptional()
   id?: number;
 
+  @ApiPropertyOptional({ example: 'b6f3a570-521c-4bd9-a61d-d3a6f2552001' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  clientOrderId?: string;
+
   @ApiProperty({ example: 'ERRAND_ORDER' })
   @IsString()
   @IsNotEmpty()
