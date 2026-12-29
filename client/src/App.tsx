@@ -6,6 +6,9 @@ import { syncEngine } from './modules/offline/syncEngine';
 import { Navbar } from './modules/shared/Navbar';
 import { OfflineBanner } from './modules/shared/OfflineBanner';
 import { StoreCatalog } from './modules/storefront/StoreCatalog';
+import { StoreBuilder } from './modules/storefront/StoreBuilder';
+import { StorePreview } from './modules/storefront/StorePreview';
+import type { StorePreviewProfile } from './modules/storefront/StorePreview';
 import { ErrandFeed } from './modules/dispatch/ErrandFeed';
 import { AcademicScheduleGuard } from './modules/guardrails/AcademicScheduleGuard';
 import { OTPVerificationModal } from './modules/guardrails/OTPVerificationModal';
@@ -110,6 +113,16 @@ export const App: React.FC = () => {
     window.localStorage.getItem('accessToken'),
   );
   const [activeTab, setActiveTab] = useState('storefront');
+  const [currentPath, setCurrentPath] = useState(window.location.pathname);
+
+  const [previewProfile] = useState<StorePreviewProfile | null>(() => {
+  try {
+    const saved = window.localStorage.getItem('msuPakawitStorePreview');
+    return saved ? JSON.parse(saved) as StorePreviewProfile : null;
+  } catch {
+    return null;
+  }
+});
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeOtpModalErrandId, setActiveOtpModalErrandId] = useState<string | null>(null);
@@ -186,6 +199,17 @@ export const App: React.FC = () => {
     return () => syncEngine.cleanup();
   }, []);
 
+  useEffect(() => {
+  const handlePopState = () => {
+    setCurrentPath(window.location.pathname);
+  };
+
+  window.addEventListener('popstate', handlePopState);
+
+  return () => {
+    window.removeEventListener('popstate', handlePopState);
+  };
+  }, []);
   useEffect(() => {
     const showReconciliationNotice = (event: Event) => {
       const detail = (event as CustomEvent<{ message?: string }>).detail;
@@ -330,6 +354,42 @@ export const App: React.FC = () => {
     setAccessToken(null);
   };
 
+  if (currentPath.startsWith('/store/')) {
+  if (!previewProfile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-100 p-6">
+        <h1 className="text-2xl font-bold text-slate-900">
+          Store Preview Not Found
+        </h1>
+        <p className="text-slate-600 mt-2">
+          Please return to the Store Builder and create a preview.
+        </p>
+        <button
+          onClick={() => {
+            window.history.pushState({}, '', '/');
+            setCurrentPath('/');
+            setActiveTab('store-builder');
+          }}
+          className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-md"
+        >
+          Back to Store Builder
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <StorePreview
+      profile={previewProfile}
+      onBack={() => {
+        window.history.pushState({}, '', '/');
+        setCurrentPath('/');
+        setActiveTab('store-builder');
+      }}
+    />
+  );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
       {reconciliationNotice && (
@@ -382,6 +442,15 @@ export const App: React.FC = () => {
           >
             Storefront
           </Button>
+
+          <Button
+            size="sm"
+            variant={activeTab === 'store-builder' ? 'primary' : 'ghost'}
+            onClick={() => setActiveTab('store-builder')}
+          >
+            Store Builder
+          </Button>
+
           <Button
             size="sm"
             variant={activeTab === 'dispatch' ? 'primary' : 'ghost'}
@@ -430,6 +499,8 @@ export const App: React.FC = () => {
           </div>
         )}
 
+        {activeTab === 'store-builder' && <StoreBuilder />}
+        
         {activeTab === 'dispatch' && (
           <ErrandFeed
             tasks={tasks}
