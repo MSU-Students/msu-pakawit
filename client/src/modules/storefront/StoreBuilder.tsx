@@ -26,19 +26,31 @@ interface SavedStore {
 }
 
 export const StoreBuilder: React.FC = () => {
-  const [profile, setProfile] = useState<StoreProfile>({
+  const [profile, setProfile] = useState<StoreProfile>(() => {
+  try {
+    const saved = window.localStorage.getItem('msuPakawitStorePreview');
+
+    if (saved) {
+      return JSON.parse(saved) as StoreProfile;
+    }
+  } catch (error) {
+    console.error('Failed to load store profile:', error);
+  }
+
+  return {
     name: '',
     description: '',
     logoUrl: '',
     openingTime: '08:00',
     closingTime: '17:00',
     isOpen: true,
-  });
+  };
+});
 
   const [savedProfile, setSavedProfile] =
     useState<StoreProfile | null>(null);
 
-  const [showPreview, setShowPreview] = useState(false);
+  const [showPreview] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string>('');
 
   const updateProfile = (
@@ -93,33 +105,46 @@ export const StoreBuilder: React.FC = () => {
     : '';
 
   const handleSave = async () => {
-  if (!profile.name.trim()) {
-    alert('Please enter your store name.');
+    // Validate store name
+    if (!profile.name.trim()) {
+      alert('Please enter your store name.');
     return;
   }
 
-  const storeData = {
-    name: profile.name.trim(),
-    description: profile.description,
-    hostStudentId: 'TEMP-STUDENT-ID',
-    hostName: 'MSU Student',
-    vendorOrigin: 'MSU Main Campus',
-    defaultConvenienceFee: 35,
-    markupPercentage: 10,
-  };
+   try {
+    const storeData = {
+      name: profile.name.trim(),
+      description: profile.description.trim(),
+      hostStudentId: 'TEMP-STUDENT-ID',
+      hostName: 'MSU Student',
+      vendorOrigin: 'MSU Main Campus',
+      defaultConvenienceFee: 35,
+      markupPercentage: 10,
+    };
 
-  const response = await apiClient.post<SavedStore>(
-    '/stores',
-    storeData
-  );
+    const response = await apiClient.post<SavedStore>(
+      '/stores',
+      storeData
+    );
 
-  if (!response.success || !response.data) {
-    alert(`Failed to save store: ${response.error || 'Unknown error'}`);
-    return;
+    if (!response.success || !response.data) {
+      alert(
+        `Failed to save store: ${response.error || 'Unknown server error'}`
+      );
+      return;
+    }
+
+    setSavedProfile({ ...profile });
+
+    alert('Store profile saved successfully!');
+
+  } catch (error) {
+    console.error('Store creation error:', error);
+
+    alert(
+      'Unable to create your store. Please check your internet connection or try again later.'
+    );
   }
-
-  setSavedProfile({ ...profile });
-  alert('Store profile saved successfully!');
 };
 
   return (
@@ -257,9 +282,21 @@ export const StoreBuilder: React.FC = () => {
 
               <Button
                 variant="ghost"
-                onClick={() => setShowPreview(!showPreview)}
+                onClick={() => {
+                  if (!profile.name.trim()) {
+                    alert('Please enter your store name first.');
+                    return;
+                  }
+
+                  window.localStorage.setItem(
+                    'msuPakawitStorePreview',
+                    JSON.stringify(profile)
+                  );
+
+                  window.location.assign(storeUrl);
+                }}
               >
-                {showPreview ? 'Hide Preview' : 'Preview Store'}
+                Preview Store
               </Button>
             </div>
           </div>
