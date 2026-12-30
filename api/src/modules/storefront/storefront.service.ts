@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, ILike } from 'typeorm';
 import { Store } from './entities/store.entity';
 import { Product } from './entities/product.entity';
 import { CreateStoreDto } from './dto/create-store.dto';
@@ -54,5 +54,22 @@ export class StorefrontService {
     });
 
     return this.productRepo.save(product);
+  }
+
+  async searchProducts(keyword: string, storeId?: string): Promise<Product[]> {
+
+    const searchTerm = keyword?.trim();
+
+    if(!searchTerm) {
+      return [];
+    }
+
+    return this.productRepo.find({
+      where: [
+        { name: ILike(`%${searchTerm}%`), isAvailable: true, ... (storeId ? { store: { id: storeId } } : {}) },
+        { category: ILike(`%${searchTerm}%`), isAvailable: true, ... (storeId ? { store: { id: storeId } } : {}) },
+      ],
+      relations: ['store'],
+    });
   }
 }
