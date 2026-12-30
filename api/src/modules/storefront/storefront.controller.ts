@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Body, Param } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Post, Body, Param, Query } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiParam } from '@nestjs/swagger';
 import { StorefrontService } from './storefront.service';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -19,6 +19,13 @@ export class StorefrontController {
   @ApiOperation({ summary: 'List all active virtual storefronts' })
   findAllStores() {
     return this.storefrontService.findAllStores();
+  }
+
+  @Get(['search','search/:storeId'])
+  @ApiOperation({ summary: 'Search products from the database'})
+  @ApiParam({ name: 'storeId', required: false, description: 'Optional store ID to filter products by store' })
+  searchProducts(@Query('q') q: string, @Param('storeId') storeId?: string) {
+    return this.storefrontService.searchProducts(q, storeId === '{storeId}' ? undefined : storeId);
   }
 
   @Get(':id')

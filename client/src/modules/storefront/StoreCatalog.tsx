@@ -10,6 +10,7 @@ import { calculateOrderPricing } from './pricingCalculator';
 import { useCart } from './useCart';
 import { getItemCount, MAX_QUANTITY } from './cartReducer';
 import type { VirtualStore, ProductItem, OrderSubmission } from './types';
+import { apiClient } from '../shared/apiClient';
 
 export interface StoreCatalogProps {
   store: VirtualStore;
@@ -29,6 +30,60 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<ProductItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+
+  useEffect(() => {
+    const keyword = searchQuery.trim();
+
+    if (!keyword) {
+      setSearchResults([]);
+      return;
+    }
+
+    const searchProducts = async () => {
+      setIsSearching(true);
+
+      try {
+        const response = await apiClient.get<
+          Array<{
+            id: string;
+            storeId: string;
+            name: string;
+            category: string;
+            basePrice: number | string;
+            markupPrice: number | string;
+            isAvailable: boolean;
+          }>
+        >(`/stores/search/${store.id}?q=${encodeURIComponent(keyword)}`);
+
+        if (response.success && response.data) {
+          setSearchResults(
+            response.data.map((product) => ({
+              ...product,
+              basePrice: Number(product.basePrice),
+              markupPrice: Number(product.markupPrice),
+            })),
+          );
+        } else {
+          setSearchResults([]);
+        }
+      } catch (error) {
+        console.error("Product search failed:", error);
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void searchProducts();
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, store.id]);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -84,6 +139,15 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
         markupPrice,
         isAvailable,
       }));
+  const displayedProducts = searchQuery.trim()
+    ? isOnline
+      ? searchResults
+      : catalogProducts.filter(
+          (product) =>
+            product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            product.category.toLowerCase().includes(searchQuery.toLowerCase()),
+        )
+    : catalogProducts;
 
   const dropZones = [
     'Science Complex Drop Hub',
@@ -155,21 +219,30 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
           <div>
             <div className="flex items-center gap-2 mb-2">
               <Store className="w-6 h-6 text-msu-gold" />
-              <h2 className="text-2xl font-bold tracking-tight">{store.name}</h2>
-              <Badge variant="warning" size="sm" className="bg-msu-gold/20 text-msu-gold border-msu-gold/30">
+              <h2 className="text-2xl font-bold tracking-tight">
+                {store.name}
+              </h2>
+              <Badge
+                variant="warning"
+                size="sm"
+                className="bg-msu-gold/20 text-msu-gold border-msu-gold/30"
+              >
                 Zero-Capital Host
               </Badge>
             </div>
             <p className="text-red-100 text-sm flex items-center gap-2">
               <MapPin className="w-4 h-4 text-msu-gold" />
-              Source Vendor: <strong>{store.vendorOrigin}</strong> | Host: {store.hostName} ({store.hostStudentId})
+              Source Vendor: <strong>{store.vendorOrigin}</strong> | Host:{" "}
+              {store.hostName} ({store.hostStudentId})
             </p>
           </div>
 
           <div className="flex items-center gap-4 bg-black/20 p-3 rounded-lg backdrop-blur-sm">
             <div className="text-center">
               <div className="text-xs text-red-200">Convenience Fee</div>
-              <div className="text-lg font-bold text-msu-gold">₱{store.defaultConvenienceFee.toFixed(2)}</div>
+              <div className="text-lg font-bold text-msu-gold">
+                ₱{store.defaultConvenienceFee.toFixed(2)}
+              </div>
             </div>
             <div className="h-8 w-px bg-white/20" />
             <div className="text-center">
@@ -183,18 +256,33 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
         </div>
       </Card>
 
-    {!isOnline && (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-            You are offline. Showing cached products saved on this device.
-      </div>
-            )}
+      {!isOnline && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          You are offline. Showing cached products saved on this device.
+        </div>
+      )}
 
       {/* Main Grid: Catalog Products vs Cart */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
+          <div className="mb-4">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search products from database..."
+              className="w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-msu-maroon focus:outline-none"
+            />
+
+            {isSearching && (
+              <p className="mt-2 text-sm text-slate-500">
+                Searching products...
+              </p>
+            )}
+          </div>
           <div className="flex items-center justify-between">
             <h3 className="text-lg font-bold text-slate-800">
-              Campus Curated Catalog ({catalogProducts.length})
+              Campus Curated Catalog ({displayedProducts.length})
             </h3>
             <span className="text-xs text-slate-500">
               On-demand purchase by peer student couriers
@@ -202,7 +290,7 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {catalogProducts.map((product) => (
+            {displayedProducts.map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
@@ -222,14 +310,18 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   <h4 className="font-bold text-slate-900">Your Errand Cart</h4>
                 </div>
                 <Badge variant="neutral" size="sm">
-                  {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                  {itemCount} {itemCount === 1 ? "item" : "items"}
                 </Badge>
               </div>
 
               {cart.length === 0 ? (
-                <div role="status" className="py-8 text-center text-slate-400 text-sm">
+                <div
+                  role="status"
+                  className="py-8 text-center text-slate-400 text-sm"
+                >
                   <ShoppingCart className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  Your cart is empty. Add items from the catalog to build an errand request.
+                  Your cart is empty. Add items from the catalog to build an
+                  errand request.
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
@@ -240,7 +332,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                         className="text-xs bg-slate-50 p-2 rounded border border-slate-100 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="font-semibold text-slate-800">{product.name}</div>
+                          <div className="font-semibold text-slate-800">
+                            {product.name}
+                          </div>
                           <button
                             type="button"
                             onClick={() => removeItem(product.id)}
@@ -255,7 +349,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setQuantity(product.id, quantity - 1)}
+                              onClick={() =>
+                                setQuantity(product.id, quantity - 1)
+                              }
                               aria-label={`Decrease quantity of ${product.name}`}
                               className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100"
                             >
@@ -269,7 +365,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                             </span>
                             <button
                               type="button"
-                              onClick={() => setQuantity(product.id, quantity + 1)}
+                              onClick={() =>
+                                setQuantity(product.id, quantity + 1)
+                              }
                               disabled={quantity >= MAX_QUANTITY}
                               aria-label={`Increase quantity of ${product.name}`}
                               className="w-6 h-6 rounded border border-slate-300 bg-white flex items-center justify-center hover:bg-slate-100 disabled:opacity-40"
@@ -279,7 +377,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                           </div>
 
                           <div className="text-right">
-                            <div className="text-slate-500">₱{product.markupPrice.toFixed(2)} each</div>
+                            <div className="text-slate-500">
+                              ₱{product.markupPrice.toFixed(2)} each
+                            </div>
                             <div className="font-semibold text-slate-800">
                               ₱{(product.markupPrice * quantity).toFixed(2)}
                             </div>
@@ -298,9 +398,14 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                   </button>
 
                   <div className="space-y-3 border-t border-slate-200 pt-3">
-                    <h5 className="text-sm font-semibold text-slate-800">Customer details</h5>
+                    <h5 className="text-sm font-semibold text-slate-800">
+                      Customer details
+                    </h5>
                     <div>
-                      <label htmlFor="customer-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label
+                        htmlFor="customer-name"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
                         Full name
                       </label>
                       <input
@@ -310,11 +415,16 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                         required
                         className="w-full text-sm p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-msu-maroon"
                         value={customerName}
-                        onChange={(event) => setCustomerName(event.target.value)}
+                        onChange={(event) =>
+                          setCustomerName(event.target.value)
+                        }
                       />
                     </div>
                     <div>
-                      <label htmlFor="customer-phone" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label
+                        htmlFor="customer-phone"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
                         Phone number
                       </label>
                       <input
@@ -325,20 +435,27 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                         required
                         className="w-full text-sm p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-msu-maroon"
                         value={customerPhone}
-                        onChange={(event) => setCustomerPhone(event.target.value)}
+                        onChange={(event) =>
+                          setCustomerPhone(event.target.value)
+                        }
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label htmlFor="delivery-drop-zone" className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label
+                      htmlFor="delivery-drop-zone"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
                       Campus delivery location
                     </label>
                     <select
                       id="delivery-drop-zone"
                       className="w-full text-sm p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-msu-maroon"
                       value={selectedDropZone}
-                      onChange={(event) => setSelectedDropZone(event.target.value)}
+                      onChange={(event) =>
+                        setSelectedDropZone(event.target.value)
+                      }
                     >
                       {dropZones.map((zone) => (
                         <option key={zone} value={zone}>
@@ -348,7 +465,10 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="delivery-address" className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label
+                      htmlFor="delivery-address"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
                       Delivery address details
                     </label>
                     <textarea
@@ -360,7 +480,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                       placeholder="Building, room, or nearby landmark"
                       className="w-full text-sm p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-msu-maroon"
                       value={deliveryAddress}
-                      onChange={(event) => setDeliveryAddress(event.target.value)}
+                      onChange={(event) =>
+                        setDeliveryAddress(event.target.value)
+                      }
                     />
                   </div>
 
@@ -384,7 +506,9 @@ export const StoreCatalog: React.FC<StoreCatalogProps> = ({
                     </div>
                     <div className="flex justify-between font-bold text-slate-900 text-sm pt-2 border-t border-slate-300">
                       <span>Grand Total (COD):</span>
-                      <span className="text-msu-maroon text-base">₱{pricingBreakdown.grandTotal.toFixed(2)}</span>
+                      <span className="text-msu-maroon text-base">
+                        ₱{pricingBreakdown.grandTotal.toFixed(2)}
+                      </span>
                     </div>
                   </div>
 
