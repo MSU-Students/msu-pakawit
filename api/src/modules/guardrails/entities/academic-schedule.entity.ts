@@ -5,10 +5,15 @@ import {
   ManyToOne,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
+  JoinColumn,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
+import { AcademicCalendar } from './academic-calendar.entity';
 
 @Entity('academic_schedules')
+@Index(['userId', 'dayOfWeek'])
+@Index(['calendarId'])
 export class AcademicSchedule {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -18,6 +23,16 @@ export class AcademicSchedule {
 
   @ManyToOne(() => User, (user) => user.academicSchedules, { onDelete: 'CASCADE' })
   user: User;
+
+  @Column({ nullable: true })
+  calendarId?: string;
+
+  @ManyToOne(() => AcademicCalendar, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({ name: 'calendarId' })
+  calendar?: AcademicCalendar;
+
+  @Column({ length: 64, nullable: true })
+  term?: string;
 
   @Column()
   courseCode: string; // e.g. 'CS121'

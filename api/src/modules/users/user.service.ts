@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
 import { timingSafeEqual } from 'crypto';
 import * as argon2 from 'argon2';
 import { User, UserRole } from './entities/user.entity';
@@ -34,6 +34,15 @@ export class UserService {
       where: { msuIdNumber },
       relations: ['academicSchedules'],
     });
+  }
+
+  findByMsuId(msuIdNumber: string): Promise<User | null> {
+    return this.userRepo.findOneBy({ msuIdNumber });
+  }
+
+  findByMsuIdNumbers(msuIdNumbers: string[]): Promise<User[]> {
+    if (msuIdNumbers.length === 0) return Promise.resolve([]);
+    return this.userRepo.find({ where: { msuIdNumber: In(msuIdNumbers) } });
   }
 
   findByUsernameForAuth(username: string): Promise<User | null> {
