@@ -4,12 +4,14 @@ import { Card } from '../shared/Card';
 import { Button } from '../shared/Button';
 import { RunnerStatusBadge } from './RunnerStatusBadge';
 import type { ErrandTask } from './types';
-
+import { CancelOrder, type CancelReason } from './CancelOrder';
 export interface ErrandFeedProps {
   tasks: ErrandTask[];
   isLockedBySchedule: boolean;
   onAcceptTask?: (taskId: string) => void;
   onUpdateStatus?: (taskId: string, newStatus: ErrandTask['status']) => void;
+  isOwnOrder?: (task: ErrandTask) => boolean;
+  onCancelTask?: (taskId: string, reason: CancelReason, note?: string) => Promise<void>;
 }
 
 export const ErrandFeed: React.FC<ErrandFeedProps> = ({
@@ -17,9 +19,13 @@ export const ErrandFeed: React.FC<ErrandFeedProps> = ({
   isLockedBySchedule,
   onAcceptTask,
   onUpdateStatus,
+    isOwnOrder,
+  onCancelTask,
 }) => {
+   const [notice, setNotice] = React.useState('');
   return (
     <div className="space-y-6">
+            {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -119,6 +125,13 @@ export const ErrandFeed: React.FC<ErrandFeedProps> = ({
                   </Button>
                 )}
               </div>
+                            {task.status === 'PENDING' && onCancelTask && isOwnOrder?.(task) && (
+                <CancelOrder
+                  taskId={task.id}
+                  onCancel={onCancelTask}
+                  onCancelled={() => setNotice(`Order #${task.id} was cancelled.`)}
+                />
+              )}
             </Card>
           ))}
         </div>
